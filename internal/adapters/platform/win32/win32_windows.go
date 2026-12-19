@@ -24,20 +24,19 @@ const (
 
 	wsPopup = 0x80000000
 
-	wsExTopmost     = 0x00000008
-	wsExTransparent = 0x00000020
-	wsExToolWindow  = 0x00000080
-	wsExLayered     = 0x00080000
-	wsExNoActivate  = 0x08000000
+	wsExTopmost    = 0x00000008
+	wsExToolWindow = 0x00000080
+	wsExAppWindow  = 0x00040000
+	wsExNoActivate = 0x08000000
 
 	swHide         = 0
 	swShowNoActive = 4
 
 	swpNoSize       = 0x0001
 	swpNoMove       = 0x0002
-	swpNoZOrder     = 0x0004
 	swpNoActivate   = 0x0010
 	swpFrameChanged = 0x0020
+	swpAsyncPos     = 0x4000
 
 	hwndTopmost = ^uintptr(0) // -1
 
@@ -67,7 +66,7 @@ var (
 	procGetWindowLongPtrW          = user32.NewProc("GetWindowLongPtrW")
 	procSetWindowLongPtrW          = user32.NewProc("SetWindowLongPtrW")
 	procSetWindowPos               = user32.NewProc("SetWindowPos")
-	procShowWindow                 = user32.NewProc("ShowWindow")
+	procShowWindowAsync            = user32.NewProc("ShowWindowAsync")
 	procGetCursorPos               = user32.NewProc("GetCursorPos")
 	procGetSystemMetrics           = user32.NewProc("GetSystemMetrics")
 	procSetProcessDpiAwarenessCtx  = user32.NewProc("SetProcessDpiAwarenessContext")
@@ -111,63 +110,55 @@ func FindOverlayHWND(title string) uintptr {
 	if err != nil {
 		return 0
 	}
-	hwnd, _, _ := procFindWindowW.Call(0, uintptr(unsafe.Pointer(t))) //nolint:gosec // Win32 UTF-16 string pointer
+	hwnd, _, _ := procFindWindowW.Call(0, uintptr(unsafe.Pointer(t)))
 	return hwnd
 }
 
-// ApplyOverlayStyles applies WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED,
-// plus optional WS_EX_TRANSPARENT (click-through) and WS_EX_NOACTIVATE (never steal focus).
-func ApplyOverlayStyles(hwnd uintptr, clickThrough, noActivate bool) {
+// ApplyNoActivateStyles marks an Ebitengine overlay HWND as topmost, tool-window (hidden from
+// Alt+Tab/taskbar), and non-activating using SWP_ASYNCWINDOWPOS so it never deadlocks GLFW.
+// Ebitengine itself owns WS_EX_LAYERED and WS_EX_TRANSPARENT via SetWindowMousePassthrough.
+func ApplyNoActivateStyles(hwnd uintptr) {
 	if hwnd == 0 {
 		return
 	}
 	ex, _, _ := procGetWindowLongPtrW.Call(hwnd, gwlExStyle)
-	ex |= wsExTopmost | wsExToolWindow | wsExLayered
-	if clickThrough {
-		ex |= wsExTransparent
-	} else {
-		ex &^= wsExTransparent
-	}
-	if noActivate {
-		ex |= wsExNoActivate
-	} else {
-		ex &^= wsExNoActivate
-	}
+	ex |= wsExTopmost | wsExToolWindow | wsExNoActivate
+	ex &^= wsExAppWindow
 	_, _, _ = procSetWindowLongPtrW.Call(hwnd, gwlExStyle, ex)
 	_, _, _ = procSetWindowPos.Call(hwnd, hwndTopmost, 0, 0, 0, 0,
-		swpNoMove|swpNoSize|swpNoActivate|swpFrameChanged)
+		swpNoMove|swpNoSize|swpNoActivate|swpFrameChanged|swpAsyncPos)
 }
 
-// SetWindowBounds moves/resizes the overlay window without activating it.
+// SetWindowBounds moves/resizes the overlay window asynchronously without activating it.
 func SetWindowBounds(hwnd uintptr, r domain.Rect) {
 	if hwnd == 0 || r.W <= 0 || r.H <= 0 {
 		return
 	}
 	_, _, _ = procSetWindowPos.Call(hwnd, hwndTopmost,
 		uintptr(r.X), uintptr(r.Y), uintptr(r.W), uintptr(r.H),
-		swpNoActivate)
+		swpNoActivate|swpAsyncPos)
 }
 
-// ShowWindowNoActivate displays the overlay without stealing focus from PoE2.
+// ShowWindowNoActivate displays the overlay asynchronously without stealing focus from PoE2.
 func ShowWindowNoActivate(hwnd uintptr) {
 	if hwnd == 0 {
 		return
 	}
-	_, _, _ = procShowWindow.Call(hwnd, swShowNoActive)
+	_, _, _ = procShowWindowAsync.Call(hwnd, swShowNoActive)
 }
 
-// HideWindow hides the overlay window completely so DWM skips compositing it.
+// HideWindow hides the overlay window asynchronously so DWM skips compositing it.
 func HideWindow(hwnd uintptr) {
 	if hwnd == 0 {
 		return
 	}
-	_, _, _ = procShowWindow.Call(hwnd, swHide)
+	_, _, _ = procShowWindowAsync.Call(hwnd, swHide)
 }
 
 // CursorPos returns the current screen cursor position in physical pixels.
 func CursorPos() (int, int) {
 	var pt winPoint
-	r, _, _ := procGetCursorPos.Call(uintptr(unsafe.Pointer(&pt))) //nolint:gosec // Win32 POINT out-parameter
+	r, _, _ := procGetCursorPos.Call(uintptr(unsafe.Pointer(&pt)))
 	if r == 0 {
 		return 0, 0
 	}
@@ -183,11 +174,7 @@ func PrimaryScreenSize() (int, int) {
 
 // DetectPoE2Window checks if Path of Exile 2 is running and currently foreground.
 func DetectPoE2Window() domain.GameWindowState {
-	title, err := windows.UTF16PtrFromString("Path of Exile 2")
-	if err != nil {
-		return domain.GameWindowState{}
-	}
-	hwnd, _, _ := procFindWindowW.Call(0, uintptr(unsafe.Pointer(title))) //nolint:gosec // Win32 UTF-16 string pointer
+	hwnd := findPoE2HWND()
 	if hwnd == 0 {
 		return domain.GameWindowState{}
 	}
@@ -235,6 +222,18 @@ func DetectPoE2Window() domain.GameWindowState {
 	}
 }
 
+func findPoE2HWND() uintptr {
+	cls, _ := windows.UTF16PtrFromString("POEWindowClass")
+	title, _ := windows.UTF16PtrFromString("Path of Exile 2")
+	if hwnd, _, _ := procFindWindowW.Call(uintptr(unsafe.Pointer(cls)), uintptr(unsafe.Pointer(title))); hwnd != 0 {
+		return hwnd
+	}
+	if hwnd, _, _ := procFindWindowW.Call(0, uintptr(unsafe.Pointer(title))); hwnd != 0 {
+		return hwnd
+	}
+	return 0
+}
+
 func processImagePath(hwnd uintptr) string {
 	var pid uint32
 	_, _, _ = procGetWindowThreadProcessId.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
@@ -273,7 +272,6 @@ func AutoDetectClientLog(exePath string) string {
 			return c
 		}
 	}
-	// Check Steam libraryfolders.vdf for secondary drives.
 	vdf := `C:\Program Files (x86)\Steam\steamapps\libraryfolders.vdf`
 	if data, err := os.ReadFile(vdf); err == nil {
 		for line := range strings.SplitSeq(string(data), "\n") {

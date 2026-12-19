@@ -12,42 +12,42 @@
 - **Обновление данных:** ~раз в час.
 - **Кеш на стороне сервиса:** ~5 минут, **ETag-friendly** → обязательно поддерживать `If-None-Match`!
 
-### Эндпоинты
+### Эндпоинты (проверено вживую `2026-12-19`)
 ```text
 # Список активных лиг
 GET https://poe.ninja/poe2/api/economy/leagues
 
-# Currency Exchange (валюты, руны, soul cores, фрагменты, uncut gems и т.д.)
+# Currency Exchange — 13 живых категорий (HTTP 200):
+# Currency, Fragments, Essences, Runes, SoulCores, UncutGems, Ritual,
+# Delirium, Abyss, Breach, Expedition, Idols, LineageSupportGems
 GET https://poe.ninja/poe2/api/economy/exchange/current/overview?league={league}&type={type}
-
-# Предметы / уники (stash overview)
-GET https://poe.ninja/poe2/api/economy/stash/current/item/overview?league={league}&type={type}
 ```
-Известные категории (`type`) для `stash/current/item/overview`:
-`UniqueWeapon`, `UniqueArmour`, `UniqueAccessory`, `UniqueFlask`, `UniqueCharms`, `UniqueJewel`, `UniqueRelics`.
-*(Точный перечень актуальных `type` для `exchange` и `stash` сверять в `cmd/poe2probe` на текущем патче.)*
+> **Важно (проверено на живом API):**
+> - Старый путь `stash/current/item/overview` для PoE2 возвращает `404` (убран из `poeninja/client.go`).
+> - В ответе `exchange/current/overview`: метаданные лежат в **массиве верхнего уровня `items[]`** (поле `image`, **не** `core.items` map и не `icon`!).
+> - `core.primary` = **`"divine"`**, а `core.rates` = `{"exalted": 279.8, "chaos": 19.55}` — `primaryValue` каждой строки указан в **Divine Orbs**!
 
-### Типичная структура ответа `exchange/current/overview`
+### Реальная структура ответа `exchange/current/overview`
 ```json
 {
+  "core": {
+    "primary": "divine",
+    "secondary": "chaos",
+    "rates": { "exalted": 279.8, "chaos": 19.55 },
+    "items": [ { "id": "divine", "name": "Divine Orb", "image": "https://assets.poe.ninja/..." } ]
+  },
+  "items": [
+    { "id": "alch", "name": "Orb of Alchemy", "image": "https://assets.poe.ninja/...", "category": "Currency" }
+  ],
   "lines": [
     {
-      "id": "stable-identifier",
-      "primaryValue": 1.25,
-      "volumePrimaryValue": 450.0,
-      "maxVolumeCurrency": "divine",
-      "maxVolumeRate": 0.8,
-      "sparkline": { "data": [1.1, 1.2, 1.25], "totalChange": 0.15 }
+      "id": "alch",
+      "primaryValue": 0.005644,
+      "volumePrimaryValue": 453.0,
+      "maxVolumeCurrency": "chaos",
+      "sparkline": { "data": [22.5, -13.4, -28.8], "totalChange": -28.82 }
     }
-  ],
-  "core": {
-    "primary": "chaos",
-    "secondary": "exalted",
-    "rates": {},
-    "items": {
-      "stable-identifier": { "name": "Item Name", "icon": "https://web.poecdn.com/..." }
-    }
-  }
+  ]
 }
 ```
 

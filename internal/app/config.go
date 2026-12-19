@@ -16,7 +16,7 @@ import (
 // DefaultConfig returns safe, ToS-compliant defaults for first run.
 func DefaultConfig() domain.AppConfig {
 	var cfg domain.AppConfig
-	cfg.General.League = "Standard"
+	cfg.General.League = "auto"
 	cfg.General.Realm = "poe2"
 	cfg.General.Language = "ru"
 	cfg.General.LogLevel = "info"
@@ -76,7 +76,7 @@ func LoadConfig(path string) (domain.AppConfig, error) {
 		return cfg, fmt.Errorf("parse config %s: %w", path, err)
 	}
 	if cfg.General.League == "" {
-		cfg.General.League = "Standard"
+		cfg.General.League = "auto"
 	}
 	if cfg.Trade.StatusOption == "" {
 		cfg.Trade.StatusOption = "securable"

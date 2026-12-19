@@ -3,7 +3,7 @@
 # credentials are stored encrypted via Windows DPAPI / Credential Manager.
 
 [general]
-league = "Standard"
+league = "auto"              # "auto" selects active challenge league (e.g. Conquerors of Wraeclast)
 realm = "poe2"
 language = "ru"              # UI language: "ru" or "en"
 client_log_path = ""         # Auto-detect if empty

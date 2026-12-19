@@ -3,7 +3,7 @@
 ; preserves user config, SQLite DB, and DPAPI secrets in %APPDATA%\poe2-luxury-helper.
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.0.1"
+  #define MyAppVersion "0.0.2"
 #endif
 
 #define MyAppName "POE2 Luxury Helper"

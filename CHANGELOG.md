@@ -3,6 +3,17 @@
 All notable changes to **POE2 Luxury Helper** will be documented in this file.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), adhering to [Semantic Versioning](https://semver.org/).
 
+## [0.0.2] - 2026-12-19
+
+### Fixed
+- **CRITICAL — Overlay invisible/hung on frame 1:** Removed synchronous `SetWindowPos` from Ebitengine `Update()` (which deadlocked GLFW on Windows and left the overlay `Vis=False` with missing `WS_EX_NOACTIVATE`/`WS_EX_TOOLWINDOW`). Styled asynchronously via `SWP_ASYNCWINDOWPOS` + `ShowWindowAsync` + `InitUnfocused: true`; verified live `Vis=True` & `ExStyle=0x80800B8` at `2560x1080`.
+- **CRITICAL — `poe.ninja` live PoE2 schema:** Fixed `items[]` top-level array parsing (`image` field), `core.primary = "divine"` + `core.rates` conversion, expanded to all 13 live HTTP-200 exchange categories (642 items synced live), and removed dead 404 `stash` calls.
+- **CRITICAL — `poe2scout` required `?category=` parameter** and now pulls accurate league rates from `/{realm}/Leagues`.
+- **Auto-detect active PoE2 challenge league:** Default `league = "auto"` selects the live challenge league (e.g., `Conquerors of Wraeclast`) instead of empty `Standard`.
+- **Persistent file logging for GUI builds:** Writes structured logs to `%APPDATA%\poe2-luxury-helper\poe2overlay.log` with automatic secret redaction.
+- **More reliable `Ctrl+D` copy:** Polls clipboard up to 240 ms after `Ctrl+Alt+C` instead of a blind 65 ms sleep, and calls `debug.FreeOSMemory()` after loading 9,489 trade2 stats.
+- **Economy bar readability:** Displays `1 div = X ex | 1 div = Y c`.
+
 ## [0.0.1] - 2026-12-19
 
 ### Added

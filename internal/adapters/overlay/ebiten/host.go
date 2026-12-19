@@ -4,6 +4,7 @@ import (
 	"context"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
@@ -33,8 +34,7 @@ type OverlayHost struct {
 	watchStarted time.Time
 	watchElapsed time.Duration
 
-	hwnd        uintptr
-	styled      bool
+	hwnd        atomic.Uintptr
 	passthrough bool
 	hiddenOS    bool
 	screenW     int
@@ -115,7 +115,6 @@ func (h *OverlayHost) ApplySnapshot(snap domain.OverlaySnapshot) {
 	if len(snap.Layouts) > 0 && !h.layoutsInit {
 		for _, saved := range snap.Layouts {
 			if saved.ID != "" {
-				// Clamp restored coordinates inside current monitor bounds.
 				saved.X = max(0, min(float32(h.screenW-80), saved.X))
 				saved.Y = max(0, min(float32(h.screenH-40), saved.Y))
 				h.layouts[saved.ID] = saved
@@ -190,9 +189,14 @@ func (h *OverlayHost) Run(ctx context.Context) error {
 		}
 	}
 
+	// Apply WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE from a background goroutine using
+	// SWP_ASYNCWINDOWPOS — calling synchronous SetWindowPos inside Update() deadlocks GLFW!
+	go h.applyWin32StylesAsync(ctx)
+
 	err := ebiten.RunGameWithOptions(h, &ebiten.RunGameOptions{
 		ScreenTransparent: true,
 		SkipTaskbar:       true,
+		InitUnfocused:     true,
 	})
 	if err == ebiten.Termination {
 		return nil
@@ -200,18 +204,27 @@ func (h *OverlayHost) Run(ctx context.Context) error {
 	return err
 }
 
+func (h *OverlayHost) applyWin32StylesAsync(ctx context.Context) {
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
+	for range 100 {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if hwnd := win32.FindOverlayHWND(windowTitle); hwnd != 0 {
+				h.hwnd.Store(hwnd)
+				win32.ApplyNoActivateStyles(hwnd)
+				return
+			}
+		}
+	}
+}
+
 // Update handles Escape, dragging, dynamic click-through, and zero-idle window hiding.
 func (h *OverlayHost) Update() error {
 	if h.ctx != nil && h.ctx.Err() != nil {
 		return ebiten.Termination
-	}
-
-	if !h.styled {
-		if hwnd := win32.FindOverlayHWND(windowTitle); hwnd != 0 {
-			h.hwnd = hwnd
-			win32.ApplyOverlayStyles(hwnd, true, true)
-			h.styled = true
-		}
 	}
 
 	// Escape closes transient overlays (hub / unpinned price check).
@@ -228,9 +241,11 @@ func (h *OverlayHost) Update() error {
 	// Dynamic click-through toggle using DPI-consistent coordinates so hit-testing
 	// matches activeRects accurately at 100%, 125%, 150%, and 200% Windows scaling.
 	cx, cy := win32.CursorPos()
-	scale := ebiten.Monitor().DeviceScaleFactor()
-	if scale <= 0 {
-		scale = 1.0
+	scale := 1.0
+	if mon := ebiten.Monitor(); mon != nil {
+		if s := mon.DeviceScaleFactor(); s > 0 {
+			scale = s
+		}
 	}
 	fcx, fcy := float32(float64(cx)/scale), float32(float64(cy)/scale)
 	overUI := false
@@ -247,10 +262,8 @@ func (h *OverlayHost) Update() error {
 	wantPassthrough := !overUI
 	if wantPassthrough != h.passthrough {
 		h.passthrough = wantPassthrough
+		// Let Ebitengine manage WS_EX_TRANSPARENT + layered attributes safely.
 		ebiten.SetWindowMousePassthrough(wantPassthrough)
-		if h.hwnd != 0 {
-			win32.ApplyOverlayStyles(h.hwnd, wantPassthrough, true)
-		}
 	}
 
 	// Handle widget drag-and-drop.
@@ -270,7 +283,6 @@ func (h *OverlayHost) Update() error {
 			h.persistLayouts()
 		}
 	} else if inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) && overUI {
-		// Buttons take priority over drag handles.
 		clicked := false
 		for i := len(h.hits) - 1; i >= 0; i-- {
 			if h.hits[i].Rect.Contains(fmx, fmy) {
@@ -294,29 +306,32 @@ func (h *OverlayHost) Update() error {
 		}
 	}
 
-	// Zero-idle visibility control: hide when no widget is visible OR when PoE2
-	// loses focus and auto_hide_on_blur is enabled (keeps overlay off Chrome/Discord).
+	// Zero-idle visibility control using async ShowWindowAsync (never blocks GLFW).
 	shouldShow := h.anyVisible()
 	if shouldShow {
 		h.mu.RLock()
 		autoHide := h.snap.AutoHideOnBlur
 		gameFound := h.snap.GameWindow.Found
 		gameFG := h.snap.GameWindow.Foreground
-		hubOpen := h.layouts[domain.WidgetHub].Visible || h.layouts[domain.WidgetSettings].Visible
+		overrideShow := h.layouts[domain.WidgetHub].Visible ||
+			h.layouts[domain.WidgetSettings].Visible ||
+			h.layouts[domain.WidgetPriceCheck].Visible ||
+			h.layouts[domain.WidgetMapCheck].Visible
 		h.mu.RUnlock()
-		if autoHide && gameFound && !gameFG && !hubOpen {
+		if autoHide && gameFound && !gameFG && !overrideShow {
 			shouldShow = false
 		}
 	}
+	hwnd := h.hwnd.Load()
 	if shouldShow {
-		if h.hiddenOS && h.hwnd != 0 {
-			win32.ShowWindowNoActivate(h.hwnd)
+		if h.hiddenOS && hwnd != 0 {
+			win32.ShowWindowNoActivate(hwnd)
 			h.hiddenOS = false
 		}
 		ebiten.SetTPS(60)
 	} else {
-		if !h.hiddenOS && h.hwnd != 0 {
-			win32.HideWindow(h.hwnd)
+		if !h.hiddenOS && hwnd != 0 {
+			win32.HideWindow(hwnd)
 			h.hiddenOS = true
 		}
 		ebiten.SetTPS(10)

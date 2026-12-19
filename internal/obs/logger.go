@@ -1,12 +1,15 @@
-// Package obs configures structured logging with automatic secret redaction and optional pprof.
+// Package obs configures structured logging with automatic secret redaction,
+// persistent file logging (for -H=windowsgui builds), and optional loopback pprof.
 package obs
 
 import (
 	"context"
+	"io"
 	"log/slog"
 	"net/http"
 	_ "net/http/pprof" //nolint:gosec // enabled only when user explicitly passes a loopback addr
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -22,7 +25,8 @@ var secretKeys = []string{
 	"password",
 }
 
-// NewLogger creates a structured slog.Logger that redacts credentials before output.
+// NewLogger creates a structured slog.Logger that redacts credentials before output
+// and writes to %APPDATA%\poe2-luxury-helper\poe2overlay.log (plus stderr when present).
 func NewLogger(level string) *slog.Logger {
 	var lvl slog.Level
 	switch strings.ToLower(strings.TrimSpace(level)) {
@@ -34,6 +38,17 @@ func NewLogger(level string) *slog.Logger {
 		lvl = slog.LevelError
 	default:
 		lvl = slog.LevelInfo
+	}
+
+	var w io.Writer = os.Stderr
+	if cfgDir, err := os.UserConfigDir(); err == nil {
+		logDir := filepath.Join(cfgDir, "poe2-luxury-helper")
+		if os.MkdirAll(logDir, 0o750) == nil {
+			logPath := filepath.Join(logDir, "poe2overlay.log")
+			if f, fErr := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); fErr == nil { //nolint:gosec // fixed user config log path
+				w = io.MultiWriter(os.Stderr, f)
+			}
+		}
 	}
 
 	opts := &slog.HandlerOptions{
@@ -51,7 +66,7 @@ func NewLogger(level string) *slog.Logger {
 			return a
 		},
 	}
-	return slog.New(slog.NewTextHandler(os.Stderr, opts))
+	return slog.New(slog.NewTextHandler(w, opts))
 }
 
 func isSecretKey(key string) bool {

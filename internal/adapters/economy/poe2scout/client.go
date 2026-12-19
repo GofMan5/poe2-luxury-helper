@@ -63,19 +63,48 @@ func (c *Client) FetchSnapshot(ctx context.Context, league string) (*domain.Econ
 	escLeague := url.PathEscape(league)
 	var fetchedAny bool
 
-	// 1. Exchange snapshot / currencies by category.
-	currURL := fmt.Sprintf("%s/%s/Leagues/%s/Currencies/ByCategory", c.baseURL, escRealm, escLeague)
-	if body, err := c.get(ctx, currURL); err == nil {
-		if n := decodeGenericItems(body, "Currency", c.Name(), snap); n > 0 {
-			fetchedAny = true
+	// 1. Pull accurate league exchange rates first.
+	leaguesURL := fmt.Sprintf("%s/%s/Leagues", c.baseURL, escRealm)
+	if body, err := c.get(ctx, leaguesURL); err == nil {
+		var leagues []struct {
+			Value            string  `json:"Value"`
+			DivinePrice      float64 `json:"DivinePrice"`
+			ChaosDivinePrice float64 `json:"ChaosDivinePrice"`
+		}
+		if json.Unmarshal(body, &leagues) == nil {
+			for _, lg := range leagues {
+				if strings.EqualFold(lg.Value, league) && lg.DivinePrice > 0 {
+					snap.Rates.ExaltPerDivine = lg.DivinePrice
+					if lg.ChaosDivinePrice > 0 {
+						snap.Rates.ChaosPerDivine = lg.ChaosDivinePrice
+						snap.Rates.ChaosPerExalt = lg.ChaosDivinePrice / lg.DivinePrice
+					}
+					fetchedAny = true
+					break
+				}
+			}
 		}
 	}
 
-	// 2. Uniques by category.
-	uniqURL := fmt.Sprintf("%s/%s/Leagues/%s/Uniques/ByCategory", c.baseURL, escRealm, escLeague)
-	if body, err := c.get(ctx, uniqURL); err == nil {
-		if n := decodeGenericItems(body, "Unique", c.Name(), snap); n > 0 {
-			fetchedAny = true
+	// 2. Fetch currencies using required ?category= parameter (OpenAPI v1).
+	for _, cat := range []string{"currency", "fragments", "essences", "runes", "soulcores"} {
+		currURL := fmt.Sprintf("%s/%s/Leagues/%s/Currencies/ByCategory?category=%s&perPage=100",
+			c.baseURL, escRealm, escLeague, url.QueryEscape(cat))
+		if body, err := c.get(ctx, currURL); err == nil {
+			if n := decodeGenericItems(body, cat, c.Name(), snap); n > 0 {
+				fetchedAny = true
+			}
+		}
+	}
+
+	// 3. Fetch unique categories via required ?category= parameter.
+	for _, cat := range []string{"accessory", "armour", "flask", "jewel", "weapon"} {
+		uniqURL := fmt.Sprintf("%s/%s/Leagues/%s/Uniques/ByCategory?category=%s&perPage=100",
+			c.baseURL, escRealm, escLeague, url.QueryEscape(cat))
+		if body, err := c.get(ctx, uniqURL); err == nil {
+			if n := decodeGenericItems(body, cat, c.Name(), snap); n > 0 {
+				fetchedAny = true
+			}
 		}
 	}
 

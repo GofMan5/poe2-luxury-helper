@@ -59,8 +59,8 @@ func (h *OverlayHost) drawEconomyBar(screen *ebiten.Image, l domain.WidgetLayout
 	if snap.Economy != nil {
 		rates = valuation.NormalizeRates(snap.Economy.Rates)
 	}
-	label := fmt.Sprintf("1 div = %.0f ex  |  1 ex = %.1f c  |  %s",
-		rates.ExaltPerDivine, rates.ChaosPerExalt, truncate(snap.League, 14))
+	label := fmt.Sprintf("1 div = %.0f ex  |  1 div = %.1f c  |  %s",
+		rates.ExaltPerDivine, rates.ChaosPerDivine, truncate(snap.League, 16))
 	drawText(screen, h.theme.FontMono, label, float64(r.X+10), float64(r.Y+9), h.theme.TextPrimary)
 
 	// Rate-limit health indicator dot.

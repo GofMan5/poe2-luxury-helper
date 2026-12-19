@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -357,18 +358,24 @@ func (a *App) readItemFromCursor() (domain.Item, error) {
 	prev, _ := a.clip.ReadText()
 	if strings.EqualFold(a.cfg.ToS.CopyMode, "hotkey") {
 		if err := win32.SendSingleCopyShortcut(true); err == nil {
-			time.Sleep(65 * time.Millisecond)
+			// Poll up to 240ms for PoE2 to populate the clipboard after Ctrl+Alt+C.
+			for range 12 {
+				time.Sleep(20 * time.Millisecond)
+				if cur, rErr := a.clip.ReadText(); rErr == nil && cur != "" && cur != prev {
+					item, parseErr := parser.Parse(cur)
+					if prev != "" {
+						_ = a.clip.WriteText(prev)
+					}
+					return item, parseErr
+				}
+			}
 		}
 	}
 	raw, err := a.clip.ReadText()
 	if err != nil {
 		return domain.Item{}, err
 	}
-	item, parseErr := parser.Parse(raw)
-	if strings.EqualFold(a.cfg.ToS.CopyMode, "hotkey") && prev != "" && prev != raw {
-		_ = a.clip.WriteText(prev)
-	}
-	return item, parseErr
+	return parser.Parse(raw)
 }
 
 func (a *App) triggerLiveTradeSearch(item domain.Item, opts domain.TradeQueryOptions) {
@@ -510,11 +517,30 @@ func (a *App) runWindowWatch(ctx context.Context) error {
 }
 
 func (a *App) runEconomySync(ctx context.Context) error {
+	// Auto-detect active PoE2 challenge league when configured as "auto".
+	if strings.EqualFold(strings.TrimSpace(a.cfg.General.League), "auto") || strings.TrimSpace(a.cfg.General.League) == "" {
+		if leagues, err := a.trade.FetchLeagues(ctx); err == nil && len(leagues) > 0 {
+			selected := leagues[0]
+			a.mu.Lock()
+			a.cfg.General.League = selected
+			a.state.League = selected
+			a.mu.Unlock()
+			a.pushSnapshot()
+			a.logger.Info("auto-selected active PoE2 league", slog.String("league", selected))
+		} else {
+			a.mu.Lock()
+			a.cfg.General.League = "Standard"
+			a.state.League = "Standard"
+			a.mu.Unlock()
+		}
+	}
+
 	// Initial async warmup.
 	a.syncEconomyOnce(ctx)
 	if idx, err := a.trade.FetchStats(ctx); err == nil && idx != nil {
 		a.statsIdx.Store(idx)
 		a.logger.Info("loaded live trade2 stats index", slog.Int("entries", len(idx.Entries)))
+		debug.FreeOSMemory()
 	}
 
 	interval := time.Duration(max(5, a.cfg.Trade.ScoutIntervalMinutes)) * time.Minute
@@ -531,7 +557,10 @@ func (a *App) runEconomySync(ctx context.Context) error {
 }
 
 func (a *App) syncEconomyOnce(ctx context.Context) {
-	snap, err := a.eco.Refresh(ctx, a.cfg.General.League)
+	a.mu.Lock()
+	league := a.cfg.General.League
+	a.mu.Unlock()
+	snap, err := a.eco.Refresh(ctx, league)
 	if err != nil {
 		a.logger.Warn("economy refresh failed", slog.String("err", err.Error()))
 		return
