@@ -230,7 +230,15 @@ func (a *App) Run(parentCtx context.Context) error {
 	shutdownPprof := obs.StartPprof(a.cfg.Overlay.PprofAddr, a.logger)
 	defer func() {
 		cancel()
-		a.bgWG.Wait()
+		done := make(chan struct{})
+		go func() {
+			a.bgWG.Wait()
+			close(done)
+		}()
+		select {
+		case <-done:
+		case <-time.After(1500 * time.Millisecond):
+		}
 		shCtx, shCancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer shCancel()
 		_ = shutdownPprof(shCtx)
@@ -316,8 +324,20 @@ func (a *App) Run(parentCtx context.Context) error {
 	// Run overlay on the main OS thread until cancelled/closed.
 	ovErr := a.overlay.Run(gCtx)
 	cancel()
-	waitErr := g.Wait()
-	a.bgWG.Wait()
+
+	// Ensure background goroutines (notably systray OS message loops) cannot leave a zombie process.
+	waitDone := make(chan error, 1)
+	go func() {
+		err := g.Wait()
+		a.bgWG.Wait()
+		waitDone <- err
+	}()
+	var waitErr error
+	select {
+	case waitErr = <-waitDone:
+	case <-time.After(2 * time.Second):
+		a.logger.Warn("shutdown timed out waiting for background worker; exiting cleanly")
+	}
 	if ovErr != nil {
 		return ovErr
 	}
@@ -461,7 +481,18 @@ func (a *App) readItemFromCursor() (domain.Item, error) {
 	if err != nil {
 		return domain.Item{}, err
 	}
-	return parser.Parse(raw)
+	item, parseErr := parser.Parse(raw)
+	if parseErr != nil {
+		firstLine, _, _ := strings.Cut(strings.TrimSpace(raw), "\n")
+		if len([]rune(firstLine)) > 60 {
+			firstLine = string([]rune(firstLine)[:60]) + "…"
+		}
+		a.logger.Warn("clipboard did not parse as PoE2 item",
+			slog.Int("len", len(raw)),
+			slog.String("first_line", firstLine),
+		)
+	}
+	return item, parseErr
 }
 
 func (a *App) triggerLiveTradeSearch(item domain.Item, opts domain.TradeQueryOptions) {

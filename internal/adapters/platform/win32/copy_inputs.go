@@ -7,6 +7,8 @@ type KeyEventSpec struct {
 }
 
 const (
+	// VirtualKeyLButton is Windows VK_LBUTTON (left mouse button).
+	VirtualKeyLButton uint16 = 0x01
 	// VirtualKeyControl is Windows VK_CONTROL.
 	VirtualKeyControl uint16 = 0x11
 	// VirtualKeyMenu is Windows VK_MENU (Alt).

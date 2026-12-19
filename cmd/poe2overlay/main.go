@@ -17,6 +17,10 @@ import (
 )
 
 func main() {
+	os.Exit(run())
+}
+
+func run() int {
 	runtime.LockOSThread()
 
 	cfgPath := flag.String("config", "", "path to TOML configuration file (defaults to user config dir)")
@@ -26,14 +30,14 @@ func main() {
 
 	if *showVer {
 		fmt.Printf("poe2-luxury-helper %s (%s)\n", version.Version, version.Commit)
-		return
+		return 0
 	}
 
 	release, ok := win32.AcquireSingleInstance(`Local\POE2LuxuryHelper_SingleInstance`)
 	if !ok {
 		logger := obs.NewLogger("warn")
 		logger.Warn("another poe2overlay instance is already running; exiting")
-		return
+		return 0
 	}
 	defer release()
 
@@ -48,7 +52,7 @@ func main() {
 	if err != nil {
 		logger := obs.NewLogger("error")
 		logger.Error("failed to load config", "err", err)
-		os.Exit(1)
+		return 1
 	}
 	if *pprofAddr != "" {
 		cfg.Overlay.PprofAddr = *pprofAddr
@@ -63,12 +67,13 @@ func main() {
 	application, err := app.New(ctx, cfg, logger)
 	if err != nil {
 		logger.Error("failed to initialize app", "err", err)
-		os.Exit(1)
+		return 1
 	}
 	application.SetConfigPath(resolvedCfgPath)
 
 	if err := application.Run(ctx); err != nil {
 		logger.Error("application exited with error", "err", err)
-		os.Exit(1)
+		return 1
 	}
+	return 0
 }

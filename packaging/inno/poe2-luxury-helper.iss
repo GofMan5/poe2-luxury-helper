@@ -3,7 +3,7 @@
 ; preserves user config, SQLite DB, and DPAPI secrets in %APPDATA%\poe2-luxury-helper.
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.0.3"
+  #define MyAppVersion "0.0.4"
 #endif
 
 #define MyAppName "POE2 Luxury Helper"
@@ -34,7 +34,7 @@ SolidCompression=yes
 WizardStyle=modern
 LicenseFile=..\..\LICENSE
 UninstallDisplayIcon={app}\{#MyAppExeName}
-CloseApplications=yes
+CloseApplications=force
 RestartApplications=no
 
 [Languages]
@@ -61,3 +61,13 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+function InitializeSetup(): Boolean;
+var
+  ResultCode: Integer;
+begin
+  // Terminate any stale older poe2overlay instances (e.g. v0.0.1/v0.0.2 without single-instance mutex).
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM poe2overlay.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Result := True;
+end;

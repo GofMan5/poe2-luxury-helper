@@ -39,7 +39,10 @@ func Parse(raw string) (domain.Item, error) {
 	if cleaned == "" {
 		return domain.Item{}, ErrEmptyClipboard
 	}
-	if !strings.Contains(cleaned, "Rarity:") && !strings.Contains(cleaned, "Item Class:") {
+	if !strings.Contains(cleaned, "Rarity:") &&
+		!strings.Contains(cleaned, "Item Class:") &&
+		!strings.Contains(cleaned, "Редкость:") &&
+		!strings.Contains(cleaned, "Класс предмета:") {
 		return domain.Item{}, ErrNotPoEItem
 	}
 
@@ -69,27 +72,27 @@ func Parse(raw string) (domain.Item, error) {
 		first := lines[0]
 
 		switch {
-		case first == "Requirements:":
+		case first == "Requirements:", first == "Требования:":
 			parseRequirements(lines[1:], &item.Requirements)
 			continue
-		case strings.HasPrefix(first, "Flavour Text:"):
+		case strings.HasPrefix(first, "Flavour Text:"), strings.HasPrefix(first, "Художественный текст:"):
 			continue
-		case first == "Unidentified":
+		case first == "Unidentified", first == "Неопознано":
 			item.Unidentified = true
 			continue
-		case first == "Corrupted":
+		case first == "Corrupted", first == "Осквернено":
 			item.Corrupted = true
 			continue
-		case first == "Mirrored":
+		case first == "Mirrored", first == "Отражено":
 			item.Mirrored = true
 			continue
-		case first == "Split":
+		case first == "Split", first == "Разделено":
 			item.Split = true
 			continue
-		case first == "Sanctified":
+		case first == "Sanctified", first == "Освящено":
 			item.Sanctified = true
 			continue
-		case first == "Desecrated":
+		case first == "Desecrated", first == "Осквернённый", first == "Осквернено ритуалом":
 			item.Desecrated = true
 			continue
 		}
@@ -156,8 +159,14 @@ func parseHeader(lines []string, item *domain.Item) {
 		case strings.HasPrefix(line, "Item Class:"):
 			item.ItemClassRaw = strings.TrimSpace(strings.TrimPrefix(line, "Item Class:"))
 			item.Class = classifyItemClass(item.ItemClassRaw)
+		case strings.HasPrefix(line, "Класс предмета:"):
+			item.ItemClassRaw = strings.TrimSpace(strings.TrimPrefix(line, "Класс предмета:"))
+			item.Class = classifyItemClass(item.ItemClassRaw)
 		case strings.HasPrefix(line, "Rarity:"):
 			r := strings.TrimSpace(strings.TrimPrefix(line, "Rarity:"))
+			item.Rarity = parseRarity(r)
+		case strings.HasPrefix(line, "Редкость:"):
+			r := strings.TrimSpace(strings.TrimPrefix(line, "Редкость:"))
 			item.Rarity = parseRarity(r)
 		default:
 			names = append(names, line)
@@ -187,19 +196,19 @@ func parseHeader(lines []string, item *domain.Item) {
 
 func parseRarity(r string) domain.Rarity {
 	switch strings.ToLower(r) {
-	case "normal":
+	case "normal", "обычный", "обычная", "обычное":
 		return domain.RarityNormal
-	case "magic":
+	case "magic", "волшебный", "волшебная", "волшебное":
 		return domain.RarityMagic
-	case "rare":
+	case "rare", "редкий", "редкая", "редкое":
 		return domain.RarityRare
-	case "unique":
+	case "unique", "уникальный", "уникальная", "уникальное":
 		return domain.RarityUnique
-	case "currency":
+	case "currency", "валюта":
 		return domain.RarityCurrency
-	case "gem":
+	case "gem", "камень":
 		return domain.RarityGem
-	case "quest":
+	case "quest", "задание":
 		return domain.RarityQuest
 	default:
 		return domain.RarityUnknown
@@ -209,41 +218,46 @@ func parseRarity(r string) domain.Rarity {
 func classifyItemClass(raw string) domain.ItemClass {
 	lc := strings.ToLower(raw)
 	switch {
-	case strings.Contains(lc, "currency"), strings.Contains(lc, "stackable"):
+	case strings.Contains(lc, "currency"), strings.Contains(lc, "stackable"), strings.Contains(lc, "валют"):
 		return domain.ClassCurrency
-	case strings.Contains(lc, "waystone"), strings.Contains(lc, "map"):
+	case strings.Contains(lc, "waystone"), strings.Contains(lc, "map"), strings.Contains(lc, "путев"), strings.Contains(lc, "карт"):
 		return domain.ClassWaystone
-	case strings.Contains(lc, "tablet"):
+	case strings.Contains(lc, "tablet"), strings.Contains(lc, "скрижал"):
 		return domain.ClassTablet
-	case strings.Contains(lc, "soul core"):
+	case strings.Contains(lc, "soul core"), strings.Contains(lc, "сердцевин"):
 		return domain.ClassSoulCore
-	case strings.Contains(lc, "rune"):
+	case strings.Contains(lc, "rune"), strings.Contains(lc, "рун"):
 		return domain.ClassRune
-	case strings.Contains(lc, "gem"):
+	case strings.Contains(lc, "gem"), strings.Contains(lc, "камн"):
 		return domain.ClassGem
-	case strings.Contains(lc, "charm"):
+	case strings.Contains(lc, "charm"), strings.Contains(lc, "оберег"):
 		return domain.ClassCharm
-	case strings.Contains(lc, "flask"):
+	case strings.Contains(lc, "flask"), strings.Contains(lc, "флакон"):
 		return domain.ClassFlask
-	case strings.Contains(lc, "jewel"):
+	case strings.Contains(lc, "jewel"), strings.Contains(lc, "самоцвет"):
 		return domain.ClassJewel
-	case strings.Contains(lc, "relic"):
+	case strings.Contains(lc, "relic"), strings.Contains(lc, "реликв"):
 		return domain.ClassRelic
-	case strings.Contains(lc, "quiver"):
+	case strings.Contains(lc, "quiver"), strings.Contains(lc, "колчан"):
 		return domain.ClassQuiver
-	case strings.Contains(lc, "shield"), strings.Contains(lc, "buckler"):
+	case strings.Contains(lc, "shield"), strings.Contains(lc, "buckler"), strings.Contains(lc, "щит"):
 		return domain.ClassShield
-	case strings.Contains(lc, "focus"):
+	case strings.Contains(lc, "focus"), strings.Contains(lc, "фокус"):
 		return domain.ClassFocus
-	case strings.Contains(lc, "ring"), strings.Contains(lc, "amulet"), strings.Contains(lc, "belt"):
+	case strings.Contains(lc, "ring"), strings.Contains(lc, "amulet"), strings.Contains(lc, "belt"),
+		strings.Contains(lc, "кольц"), strings.Contains(lc, "амулет"), strings.Contains(lc, "пояс"):
 		return domain.ClassAccessory
-	case strings.Contains(lc, "armour"), strings.Contains(lc, "helmet"), strings.Contains(lc, "glove"), strings.Contains(lc, "boot"):
+	case strings.Contains(lc, "armour"), strings.Contains(lc, "helmet"), strings.Contains(lc, "glove"), strings.Contains(lc, "boot"),
+		strings.Contains(lc, "доспех"), strings.Contains(lc, "шлем"), strings.Contains(lc, "перчат"), strings.Contains(lc, "сапог"):
 		return domain.ClassArmour
 	case strings.Contains(lc, "bow"), strings.Contains(lc, "crossbow"), strings.Contains(lc, "wand"),
 		strings.Contains(lc, "staff"), strings.Contains(lc, "stave"), strings.Contains(lc, "sceptre"),
 		strings.Contains(lc, "sword"), strings.Contains(lc, "axe"), strings.Contains(lc, "mace"),
 		strings.Contains(lc, "spear"), strings.Contains(lc, "flail"), strings.Contains(lc, "dagger"),
-		strings.Contains(lc, "claw"):
+		strings.Contains(lc, "claw"), strings.Contains(lc, "лук"), strings.Contains(lc, "арбалет"),
+		strings.Contains(lc, "жезл"), strings.Contains(lc, "посох"), strings.Contains(lc, "скипетр"),
+		strings.Contains(lc, "меч"), strings.Contains(lc, "топор"), strings.Contains(lc, "булав"),
+		strings.Contains(lc, "коп"), strings.Contains(lc, "кинжал"):
 		return domain.ClassWeapon
 	default:
 		return domain.ClassUnknown
@@ -253,33 +267,33 @@ func classifyItemClass(raw string) domain.ItemClass {
 func isPropertySection(lines []string) bool {
 	propHits := 0
 	for _, line := range lines {
-		if strings.HasPrefix(line, "Item Level:") ||
-			strings.HasPrefix(line, "Quality:") ||
-			strings.HasPrefix(line, "Stack Size:") ||
-			strings.HasPrefix(line, "Sockets:") ||
-			strings.HasPrefix(line, "Level:") ||
-			strings.HasPrefix(line, "Armour:") ||
-			strings.HasPrefix(line, "Evasion Rating:") ||
-			strings.HasPrefix(line, "Energy Shield:") ||
-			strings.HasPrefix(line, "Spirit:") ||
-			strings.HasPrefix(line, "Block chance:") ||
-			strings.HasPrefix(line, "Physical Damage:") ||
-			strings.HasPrefix(line, "Elemental Damage:") ||
-			strings.HasPrefix(line, "Chaos Damage:") ||
-			strings.HasPrefix(line, "Critical Hit Chance:") ||
-			strings.HasPrefix(line, "Attacks per Second:") ||
-			strings.HasPrefix(line, "Waystone Tier:") ||
-			strings.HasPrefix(line, "Area Level:") ||
-			strings.HasPrefix(line, "Waystone Drop Chance:") ||
-			strings.HasPrefix(line, "Item Rarity:") ||
-			strings.HasPrefix(line, "Item Quantity:") ||
-			strings.HasPrefix(line, "Monster Pack Size:") ||
+		if strings.HasPrefix(line, "Item Level:") || strings.HasPrefix(line, "Уровень предмета:") ||
+			strings.HasPrefix(line, "Quality:") || strings.HasPrefix(line, "Качество:") ||
+			strings.HasPrefix(line, "Stack Size:") || strings.HasPrefix(line, "Размер стопки:") ||
+			strings.HasPrefix(line, "Sockets:") || strings.HasPrefix(line, "Гнезда:") || strings.HasPrefix(line, "Гнёзда:") ||
+			strings.HasPrefix(line, "Level:") || strings.HasPrefix(line, "Уровень:") ||
+			strings.HasPrefix(line, "Armour:") || strings.HasPrefix(line, "Броня:") ||
+			strings.HasPrefix(line, "Evasion Rating:") || strings.HasPrefix(line, "Уклонение:") ||
+			strings.HasPrefix(line, "Energy Shield:") || strings.HasPrefix(line, "Энергетический щит:") ||
+			strings.HasPrefix(line, "Spirit:") || strings.HasPrefix(line, "Дух:") ||
+			strings.HasPrefix(line, "Block chance:") || strings.HasPrefix(line, "Шанс блока:") ||
+			strings.HasPrefix(line, "Physical Damage:") || strings.HasPrefix(line, "Физический урон:") ||
+			strings.HasPrefix(line, "Elemental Damage:") || strings.HasPrefix(line, "Урон от стихий:") ||
+			strings.HasPrefix(line, "Chaos Damage:") || strings.HasPrefix(line, "Урон хаосом:") ||
+			strings.HasPrefix(line, "Critical Hit Chance:") || strings.HasPrefix(line, "Шанс крит.") ||
+			strings.HasPrefix(line, "Attacks per Second:") || strings.HasPrefix(line, "Атак в секунду:") ||
+			strings.HasPrefix(line, "Waystone Tier:") || strings.HasPrefix(line, "Уровень путевого камня:") ||
+			strings.HasPrefix(line, "Area Level:") || strings.HasPrefix(line, "Уровень области:") ||
+			strings.HasPrefix(line, "Waystone Drop Chance:") || strings.HasPrefix(line, "Шанс выпадения путевого камня:") ||
+			strings.HasPrefix(line, "Item Rarity:") || strings.HasPrefix(line, "Редкость предметов:") ||
+			strings.HasPrefix(line, "Item Quantity:") || strings.HasPrefix(line, "Количество предметов:") ||
+			strings.HasPrefix(line, "Monster Pack Size:") || strings.HasPrefix(line, "Размер групп монстров:") ||
 			strings.HasPrefix(line, "Monster Rarity:") ||
 			strings.HasPrefix(line, "Magic Monsters:") ||
 			strings.HasPrefix(line, "Rare Monsters:") ||
-			strings.HasPrefix(line, "Revives Available:") ||
-			strings.HasPrefix(line, "Delirium:") ||
-			strings.HasPrefix(line, "Note:") ||
+			strings.HasPrefix(line, "Revives Available:") || strings.HasPrefix(line, "Доступно возрождений:") ||
+			strings.HasPrefix(line, "Delirium:") || strings.HasPrefix(line, "Делириум:") ||
+			strings.HasPrefix(line, "Note:") || strings.HasPrefix(line, "Примечание:") ||
 			strings.HasPrefix(line, "Stash Tab:") ||
 			strings.HasPrefix(line, "Item Notice:") {
 			propHits++
@@ -296,13 +310,13 @@ func parseRequirements(lines []string, req *domain.Requirements) {
 		}
 		n := parseFirstInt(v)
 		switch strings.ToLower(strings.TrimSpace(k)) {
-		case "level":
+		case "level", "уровень":
 			req.Level = n
-		case "str", "strength":
+		case "str", "strength", "сила", "сил":
 			req.Str = n
-		case "dex", "dexterity":
+		case "dex", "dexterity", "ловкость", "ловк", "лов":
 			req.Dex = n
-		case "int", "intelligence":
+		case "int", "intelligence", "интеллект", "инт":
 			req.Int = n
 		}
 	}
@@ -318,57 +332,57 @@ func parseProperties(lines []string, item *domain.Item) bool {
 		key := strings.TrimSpace(k)
 		val := strings.TrimSpace(v)
 		switch key {
-		case "Item Level":
+		case "Item Level", "Уровень предмета":
 			item.ItemLevel = parseFirstInt(val)
 			sawILvl = true
-		case "Quality":
+		case "Quality", "Качество":
 			item.Quality = parsePctOrInt(val)
-		case "Level":
+		case "Level", "Уровень":
 			item.GemLevel = parseFirstInt(val)
-		case "Stack Size":
+		case "Stack Size", "Размер стопки":
 			if m := reStack.FindStringSubmatch(val); m != nil {
 				item.StackSize = parseIntClean(m[1])
 				item.StackMax = parseIntClean(m[2])
 			}
-		case "Sockets":
+		case "Sockets", "Гнезда", "Гнёзда":
 			for tok := range strings.FieldsSeq(val) {
 				item.Sockets++
 				if tok == "S" || strings.Contains(tok, "S") {
 					item.RuneSockets++
 				}
 			}
-		case "Armour":
+		case "Armour", "Броня":
 			ensureArmour(item).Armour = parseFirstInt(val)
-		case "Evasion Rating":
+		case "Evasion Rating", "Уклонение":
 			ensureArmour(item).Evasion = parseFirstInt(val)
-		case "Energy Shield":
+		case "Energy Shield", "Энергетический щит":
 			ensureArmour(item).EnergyShield = parseFirstInt(val)
-		case "Block chance":
+		case "Block chance", "Шанс блока":
 			ensureArmour(item).BlockChance = parsePctOrInt(val)
-		case "Spirit":
+		case "Spirit", "Дух":
 			ensureArmour(item).Spirit = parseFirstInt(val)
-		case "Physical Damage":
+		case "Physical Damage", "Физический урон":
 			ensureWeapon(item).Physical = parseDamageRange(val)
-		case "Elemental Damage":
+		case "Elemental Damage", "Урон от стихий":
 			ensureWeapon(item).Elemental = parseSummedDamageRanges(val)
-		case "Chaos Damage":
+		case "Chaos Damage", "Урон хаосом":
 			ensureWeapon(item).Chaos = parseDamageRange(val)
-		case "Critical Hit Chance":
+		case "Critical Hit Chance", "Шанс критического попадания", "Шанс крит. попадания":
 			ensureWeapon(item).CritChance = parseFirstFloat(val)
-		case "Attacks per Second":
+		case "Attacks per Second", "Атак в секунду":
 			ensureWeapon(item).AttacksPer = parseFirstFloat(val)
-		case "Waystone Tier":
+		case "Waystone Tier", "Уровень путевого камня":
 			item.Class = domain.ClassWaystone
 			ensureWaystone(item).Tier = parseFirstInt(val)
-		case "Area Level":
+		case "Area Level", "Уровень области":
 			ensureWaystone(item).AreaLevel = parseFirstInt(val)
-		case "Waystone Drop Chance":
+		case "Waystone Drop Chance", "Шанс выпадения путевого камня":
 			ensureWaystone(item).DropChancePct = parsePctOrInt(val)
-		case "Item Rarity":
+		case "Item Rarity", "Редкость предметов":
 			ensureWaystone(item).ItemRarityPct = parsePctOrInt(val)
-		case "Item Quantity":
+		case "Item Quantity", "Количество предметов":
 			ensureWaystone(item).ItemQuantityPct = parsePctOrInt(val)
-		case "Monster Pack Size":
+		case "Monster Pack Size", "Размер групп монстров":
 			ensureWaystone(item).PackSizePct = parsePctOrInt(val)
 		case "Monster Rarity":
 			ensureWaystone(item).MonsterRarityPct = parsePctOrInt(val)
@@ -376,9 +390,9 @@ func parseProperties(lines []string, item *domain.Item) bool {
 			ensureWaystone(item).MagicMonstersPct = parsePctOrInt(val)
 		case "Rare Monsters":
 			ensureWaystone(item).RareMonstersPct = parsePctOrInt(val)
-		case "Revives Available":
+		case "Revives Available", "Доступно возрождений":
 			ensureWaystone(item).Revives = parseFirstInt(val)
-		case "Delirium":
+		case "Delirium", "Делириум":
 			ensureWaystone(item).DeliriumPct = parsePctOrInt(val)
 		}
 	}
@@ -498,7 +512,8 @@ func parseAdvancedMods(lines []string, item *domain.Item) {
 
 func parseSimpleMods(lines []string, item *domain.Item) {
 	for _, line := range lines {
-		if line == "Unidentified" || line == "Corrupted" || line == "Mirrored" || line == "Sanctified" || line == "Desecrated" {
+		if line == "Unidentified" || line == "Corrupted" || line == "Mirrored" || line == "Sanctified" || line == "Desecrated" ||
+			line == "Неопознано" || line == "Осквернено" || line == "Отражено" || line == "Освящено" {
 			continue
 		}
 		if strings.HasPrefix(line, "Socketed ") {

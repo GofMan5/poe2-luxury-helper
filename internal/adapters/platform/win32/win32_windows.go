@@ -199,6 +199,9 @@ func SetClickThrough(hwnd uintptr, enabled bool) {
 	}
 	if next != ex {
 		_, _, _ = procSetWindowLongPtrW.Call(hwnd, gwlExStyle, next)
+		// Flush Windows hit-test cache asynchronously (never blocks GLFW).
+		_, _, _ = procSetWindowPos.Call(hwnd, 0, 0, 0, 0, 0,
+			swpNoMove|swpNoSize|swpNoZOrder|swpNoActivate|swpFrameChanged|swpAsyncPos)
 	}
 }
 
@@ -454,28 +457,30 @@ func SendSingleCopyShortcut(advanced bool) error {
 	altHeld := IsKeyDown(VirtualKeyMenu)
 	specs := BuildCopySequence(advanced, ctrlHeld, altHeld)
 
-	inputs := make([]keyboardInput, 0, len(specs))
-	for _, s := range specs {
+	// Send staged events with short gaps so DirectX/PoE2 reliably registers Ctrl+Alt+C.
+	for i, s := range specs {
 		scan, _, _ := procMapVirtualKeyW.Call(uintptr(s.VK), mapVkToVsc)
 		var flag uint32
 		if s.KeyUp {
 			flag = keyeventfKeyUp
 		}
-		inputs = append(inputs, keyboardInput{
+		ev := keyboardInput{
 			Type: inputKeyboard,
 			Vk:   s.VK,
 			Scan: uint16(scan),
 			Flag: flag,
-		})
-	}
-
-	sent, _, err := procSendInput.Call(
-		uintptr(len(inputs)),
-		uintptr(unsafe.Pointer(&inputs[0])),
-		unsafe.Sizeof(inputs[0]),
-	)
-	if sent != uintptr(len(inputs)) {
-		return fmt.Errorf("SendInput incomplete (%d/%d): %w", sent, len(inputs), err)
+		}
+		sent, _, err := procSendInput.Call(
+			1,
+			uintptr(unsafe.Pointer(&ev)),
+			unsafe.Sizeof(ev),
+		)
+		if sent != 1 {
+			return fmt.Errorf("SendInput failed at step %d: %w", i, err)
+		}
+		if i < len(specs)-1 {
+			time.Sleep(12 * time.Millisecond)
+		}
 	}
 	return nil
 }

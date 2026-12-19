@@ -38,6 +38,7 @@ type OverlayHost struct {
 	hwnd        atomic.Uintptr
 	passthrough bool
 	hiddenOS    bool
+	prevLMB     bool
 	styleTicks  int
 	screenW     int
 	screenH     int
@@ -285,9 +286,14 @@ func (h *OverlayHost) Update() error {
 		win32.SetClickThrough(hwnd, wantPassthrough)
 	}
 
-	// Handle widget drag-and-drop using screen-space cursor coords (consistent across drag frames).
+	// Handle widget click & drag using physical VK_LBUTTON edge detection as well as Ebitengine's
+	// input state so buttons always respond even under WS_EX_NOACTIVATE after flipping WS_EX_TRANSPARENT.
+	lmbDown := win32.IsKeyDown(win32.VirtualKeyLButton) || ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft)
+	lmbJustPressed := lmbDown && !h.prevLMB
+	h.prevLMB = lmbDown
+
 	if h.draggingID != "" {
-		if ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft) {
+		if lmbDown {
 			h.mu.Lock()
 			if l, ok := h.layouts[h.draggingID]; ok {
 				l.X = max(0, min(float32(h.screenW-120), fcx-h.dragOffsetX))
@@ -299,7 +305,7 @@ func (h *OverlayHost) Update() error {
 			h.draggingID = ""
 			h.persistLayouts()
 		}
-	} else if inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) && overUI {
+	} else if lmbJustPressed && overUI {
 		clicked := false
 		for i := len(h.hits) - 1; i >= 0; i-- {
 			if h.hits[i].Rect.Contains(fcx, fcy) {
@@ -337,7 +343,7 @@ func (h *OverlayHost) Update() error {
 			win32.HideWindow(hwnd)
 			h.hiddenOS = true
 		}
-		ebiten.SetTPS(10)
+		ebiten.SetTPS(15)
 	}
 	return nil
 }

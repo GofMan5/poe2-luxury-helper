@@ -181,3 +181,31 @@ Adds 12(10-14) to 25(22-28) Fire Damage`
 	assert.Equal(t, "Adds # to # Fire Damage", item.Mods[0].Template)
 	assert.InDelta(t, 50.0, item.Mods[0].RollPercent, 0.1)
 }
+
+func TestParse_RussianPoE2Item(t *testing.T) {
+	raw := `Класс предмета: Кольца
+Редкость: Редкий
+Вихрь бури
+Золотое кольцо
+--------
+Требования:
+Уровень: 54
+--------
+Уровень предмета: 72
+--------
++75 к максимуму здоровья
++30% к сопротивлению огню
+--------
+Осквернено`
+
+	item, err := parser.Parse(raw)
+	require.NoError(t, err)
+	assert.Equal(t, domain.RarityRare, item.Rarity)
+	assert.Equal(t, domain.ClassAccessory, item.Class)
+	assert.Equal(t, "Вихрь бури", item.Name)
+	assert.Equal(t, "Золотое кольцо", item.BaseType)
+	assert.Equal(t, 54, item.Requirements.Level)
+	assert.Equal(t, 72, item.ItemLevel)
+	assert.True(t, item.Corrupted)
+	require.Len(t, item.Mods, 2)
+}

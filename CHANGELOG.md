@@ -3,6 +3,15 @@
 All notable changes to **POE2 Luxury Helper** will be documented in this file.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), adhering to [Semantic Versioning](https://semver.org/).
 
+## [0.0.4] - 2026-12-19
+
+### Fixed
+- **CRITICAL — Overlay unclickable / static under `WS_EX_NOACTIVATE`:** Added `SWP_FRAMECHANGED | SWP_ASYNCWINDOWPOS` flush inside `win32.SetClickThrough` so Windows refreshes its hit-test cache immediately when flipping `WS_EX_TRANSPARENT`, and added physical `VK_LBUTTON` (`GetAsyncKeyState`) edge-detection inside `OverlayHost.Update()` so buttons & dragging always respond.
+- **CRITICAL — `poe2overlay.exe` staying alive after Quit:** Added bounded shutdown timeouts (`2s` for `g.Wait()`, `1.5s` for `bgWG.Wait()`) so a blocked `gogpu/systray` OS message loop never creates a zombie process, plus explicit `release(); os.Exit(0)` on clean exit.
+- **CRITICAL — Staged `SendInput` copy timing:** `SendSingleCopyShortcut` now sleeps 12 ms between modifier-down, `C` down/up, and modifier-up so PoE2/DirectX never drops `Ctrl+Alt+C` / `Ctrl+C`.
+- **Russian PoE2 client support (`language=ru`):** Added Russian item header, rarity, class, requirement, property, and flag parsing (`Класс предмета:`, `Редкость:`, `Уровень предмета:`, `Качество:`, `Размер стопки:`, `Требования:`, `Осквернено`, etc.) with unit tests, plus sanitized first-line parse-failure logging.
+- **Installer clean upgrade:** Bumped Inno Setup to `CloseApplications=force` and added `InitializeSetup` cleanup for stale older `poe2overlay.exe` instances (`v0.0.1`/`v0.0.2`).
+
 ## [0.0.3] - 2026-12-19
 
 ### Fixed
