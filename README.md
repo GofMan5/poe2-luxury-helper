@@ -10,7 +10,7 @@
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-0078D6?logo=windows&logoColor=white)](https://github.com/GofMan5/poe2-luxury-helper/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-c8a25f.svg)](LICENSE)
 
-*Pure-Go alternative to Electron-based PoE2 overlays — ~29 MB single binary (~8–10 MB LZMA2 installer), zero Chromium, zero CGO, built-in SHA-256 verified auto-updates.*
+*Pure-Go alternative to Electron-based PoE2 overlays — ~29 MB single binary (**10.3 MB** Inno Setup installer), zero Chromium, zero CGO, built-in SHA-256 verified auto-updates.*
 
 [Download](#-installation) • [Features](#-features) • [Hotkeys](#-default-hotkeys) • [Architecture](#-architecture) • [ToS Safety](#-tos-safety--disclaimer) • [Docs](docs/README.md)
 
