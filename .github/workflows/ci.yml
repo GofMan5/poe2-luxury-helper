@@ -1,0 +1,121 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-and-build:
+    name: Vet, Test (-race) & Build (Windows)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Verify go.mod and go.sum
+        shell: pwsh
+        run: |
+          go mod verify
+
+      - name: Run go vet
+        shell: pwsh
+        run: |
+          go vet ./...
+
+      - name: Run unit tests with -race
+        shell: pwsh
+        env:
+          CGO_ENABLED: "1"
+        run: |
+          go test -race -count=1 ./internal/poe2/... ./internal/adapters/trade2 ./internal/adapters/economy/... ./internal/adapters/store/sqlite
+
+      - name: Build pure-Go release binaries (CGO_ENABLED=0)
+        shell: pwsh
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          $ver = "dev"
+          $sha = "${{ github.sha }}".Substring(0, 7)
+          $ldflags = "-s -w -X github.com/gofman5/poe2-luxury-helper/internal/version.Version=$ver -X github.com/gofman5/poe2-luxury-helper/internal/version.Commit=$sha"
+          go build -trimpath -ldflags="$ldflags -H=windowsgui" -o bin/poe2overlay.exe ./cmd/poe2overlay
+          go build -trimpath -ldflags="$ldflags" -o bin/poe2probe.exe ./cmd/poe2probe
+          Get-Item bin/poe2overlay.exe, bin/poe2probe.exe | Format-Table Name, Length
+
+      - name: Smoke test poe2probe
+        shell: pwsh
+        run: |
+          .\bin\poe2probe.exe -mode=regex
+
+      - name: Compile Inno Setup installer (verify script)
+        shell: pwsh
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            throw "ISCC.exe not found at $iscc"
+          }
+          & $iscc "/DMyAppVersion=0.0.0-ci" "packaging\inno\poe2-luxury-helper.iss"
+          Get-Item dist\*.exe | Format-Table Name, Length
+
+      - name: Upload CI build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: poe2-luxury-helper-ci
+          path: |
+            bin/poe2overlay.exe
+            bin/poe2probe.exe
+            dist/*.exe
+          retention-days: 7
+
+  lint:
+    name: Static Analysis (golangci-lint)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Run golangci-lint
+        uses: golangci/golangci-lint-action@v7
+        with:
+          version: latest
+          args: --timeout=5m
+
+  vulncheck:
+    name: Vulnerability Scan (govulncheck)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install & run govulncheck
+        shell: pwsh
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          govulncheck ./...

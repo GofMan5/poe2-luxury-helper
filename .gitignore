@@ -1,0 +1,25 @@
+# Binaries
+/bin/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Runtime data & secrets (NEVER commit!)
+*.db
+*.db-shm
+*.db-wal
+*.log
+config.toml
+configs/config.toml
+.env
+
+# Coverage & profiling
+*.out
+*.prof
+coverage.html
+
+# IDE
+.vscode/
+.idea/

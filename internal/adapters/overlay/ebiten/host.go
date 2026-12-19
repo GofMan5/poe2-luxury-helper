@@ -1,0 +1,462 @@
+package ebiten
+
+import (
+	"context"
+	"sort"
+	"sync"
+	"time"
+
+	"github.com/hajimehoshi/ebiten/v2"
+	"github.com/hajimehoshi/ebiten/v2/inpututil"
+	"github.com/hajimehoshi/ebiten/v2/vector"
+
+	"github.com/gofman5/poe2-luxury-helper/internal/adapters/platform/win32"
+	"github.com/gofman5/poe2-luxury-helper/internal/domain"
+)
+
+const windowTitle = "POE2 Luxury Overlay"
+
+// OverlayHost implements domain.OverlayHost using transparent click-through Ebitengine v2.
+type OverlayHost struct {
+	mu           sync.RWMutex
+	snap         domain.OverlaySnapshot
+	layouts      map[domain.WidgetID]domain.WidgetLayout
+	modOverrides map[int]bool
+	lastItemRaw  string
+
+	theme     *Theme
+	cb        domain.OverlayCallbacks
+	statusOpt string
+	sheetIdx  int
+
+	watchRunning bool
+	watchStarted time.Time
+	watchElapsed time.Duration
+
+	hwnd         uintptr
+	styled       bool
+	passthrough  bool
+	hiddenOS     bool
+	screenW      int
+	screenH      int
+	hits         []hitButton
+	drags        []dragRegion
+	activeRects  []rectF
+	draggingID   domain.WidgetID
+	dragOffsetX  float32
+	dragOffsetY  float32
+	ctx          context.Context
+	layoutsInit  bool
+}
+
+// NewOverlayHost constructs the Ebitengine overlay host with sensible default widget layouts.
+func NewOverlayHost(opacity float64, cb domain.OverlayCallbacks) *OverlayHost {
+	sw, sh := win32.PrimaryScreenSize()
+	if sw <= 0 {
+		sw = 1920
+	}
+	if sh <= 0 {
+		sh = 1080
+	}
+	return &OverlayHost{
+		layouts:      defaultLayouts(sw, sh),
+		modOverrides: map[int]bool{},
+		theme:        NewTheme(opacity),
+		cb:           cb,
+		passthrough:  true,
+		screenW:      sw,
+		screenH:      sh,
+	}
+}
+
+func defaultLayouts(sw, _ int) map[domain.WidgetID]domain.WidgetLayout {
+	return map[domain.WidgetID]domain.WidgetLayout{
+		domain.WidgetEconomyBar:   {ID: domain.WidgetEconomyBar, X: 20, Y: 16, Visible: true, Pinned: true, ZOrder: 1},
+		domain.WidgetPriceCheck:   {ID: domain.WidgetPriceCheck, X: float32(sw/2 - 220), Y: 120, Visible: false, Pinned: false, ZOrder: 20},
+		domain.WidgetMapCheck:     {ID: domain.WidgetMapCheck, X: float32(sw - 360), Y: 90, Visible: false, Pinned: false, ZOrder: 15},
+		domain.WidgetTradeWhisper: {ID: domain.WidgetTradeWhisper, X: 20, Y: 60, Visible: false, Pinned: true, ZOrder: 10},
+		domain.WidgetLiveFeed:     {ID: domain.WidgetLiveFeed, X: float32(sw - 360), Y: 360, Visible: false, Pinned: true, ZOrder: 10},
+		domain.WidgetStopwatch:    {ID: domain.WidgetStopwatch, X: 20, Y: 320, Visible: false, Pinned: true, ZOrder: 8},
+		domain.WidgetStashRegex:   {ID: domain.WidgetStashRegex, X: 20, Y: 420, Visible: false, Pinned: true, ZOrder: 9},
+		domain.WidgetChatCommands: {ID: domain.WidgetChatCommands, X: 20, Y: 550, Visible: false, Pinned: true, ZOrder: 9},
+		domain.WidgetCheatSheet:   {ID: domain.WidgetCheatSheet, X: float32(sw/2 - 190), Y: 160, Visible: false, Pinned: true, ZOrder: 18},
+		domain.WidgetHub:          {ID: domain.WidgetHub, X: float32(sw/2 - 150), Y: 160, Visible: false, Pinned: true, ZOrder: 30},
+		domain.WidgetSettings:     {ID: domain.WidgetSettings, X: float32(sw/2 - 170), Y: 220, Visible: false, Pinned: true, ZOrder: 28},
+	}
+}
+
+// ApplySnapshot pushes an immutable snapshot from the app layer.
+func (h *OverlayHost) ApplySnapshot(snap domain.OverlaySnapshot) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if snap.PriceResult != nil && snap.PriceResult.Item.RawText != h.lastItemRaw {
+		h.lastItemRaw = snap.PriceResult.Item.RawText
+		h.modOverrides = map[int]bool{}
+		// Position price-check card neatly near cursor, clamped inside screen.
+		if l, ok := h.layouts[domain.WidgetPriceCheck]; ok && !l.Pinned {
+			cx := float32(snap.CursorX + 20)
+			cy := float32(snap.CursorY - 40)
+			if cx+440 > float32(h.screenW-16) {
+				cx = float32(snap.CursorX - 460)
+			}
+			if cx < 16 {
+				cx = 16
+			}
+			if cy < 16 {
+				cy = 16
+			}
+			if cy+460 > float32(h.screenH-16) {
+				cy = float32(h.screenH - 476)
+			}
+			l.X, l.Y = cx, cy
+			h.layouts[domain.WidgetPriceCheck] = l
+		}
+	}
+	if len(snap.Layouts) > 0 && !h.layoutsInit {
+		for _, saved := range snap.Layouts {
+			if saved.ID != "" {
+				// Clamp restored coordinates inside current monitor bounds.
+				saved.X = max(0, min(float32(h.screenW-80), saved.X))
+				saved.Y = max(0, min(float32(h.screenH-40), saved.Y))
+				h.layouts[saved.ID] = saved
+			}
+		}
+		h.layoutsInit = true
+	}
+	h.snap = snap
+	if h.statusOpt == "" && snap.StatusOption != "" {
+		h.statusOpt = snap.StatusOption
+	}
+}
+
+// ShowWidget makes a widget visible and optionally pinned.
+func (h *OverlayHost) ShowWidget(id domain.WidgetID, pinned bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	l := h.layouts[id]
+	l.ID = id
+	l.Visible = true
+	l.Pinned = pinned
+	h.layouts[id] = l
+}
+
+// HideWidget hides a widget.
+func (h *OverlayHost) HideWidget(id domain.WidgetID) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if l, ok := h.layouts[id]; ok {
+		l.Visible = false
+		h.layouts[id] = l
+	}
+}
+
+// HideAll hides all overlay widgets immediately (panic hotkey).
+func (h *OverlayHost) HideAll() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for id, l := range h.layouts {
+		l.Visible = false
+		h.layouts[id] = l
+	}
+}
+
+// ToggleHub toggles the Shift+Space Widget Hub.
+func (h *OverlayHost) ToggleHub() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	l := h.layouts[domain.WidgetHub]
+	l.ID = domain.WidgetHub
+	l.Visible = !l.Visible
+	l.Pinned = true
+	h.layouts[domain.WidgetHub] = l
+}
+
+// Run starts the transparent Ebitengine window loop on the caller (main OS) thread.
+func (h *OverlayHost) Run(ctx context.Context) error {
+	h.ctx = ctx
+	win32.EnablePerMonitorDPI()
+	ebiten.SetWindowTitle(windowTitle)
+	ebiten.SetWindowDecorated(false)
+	ebiten.SetWindowFloating(true)
+	ebiten.SetWindowMousePassthrough(true)
+	ebiten.SetScreenClearedEveryFrame(true)
+	ebiten.SetWindowSize(h.screenW, h.screenH)
+	ebiten.SetWindowPosition(0, 0)
+	if mon := ebiten.Monitor(); mon != nil {
+		mw, mh := mon.Size()
+		if mw > 0 && mh > 0 {
+			h.screenW, h.screenH = mw, mh
+			ebiten.SetWindowSize(mw, mh)
+		}
+	}
+
+	err := ebiten.RunGameWithOptions(h, &ebiten.RunGameOptions{
+		ScreenTransparent: true,
+		SkipTaskbar:       true,
+	})
+	if err == ebiten.Termination {
+		return nil
+	}
+	return err
+}
+
+// Update handles Escape, dragging, dynamic click-through, and zero-idle window hiding.
+func (h *OverlayHost) Update() error {
+	if h.ctx != nil && h.ctx.Err() != nil {
+		return ebiten.Termination
+	}
+
+	if !h.styled {
+		if hwnd := win32.FindOverlayHWND(windowTitle); hwnd != 0 {
+			h.hwnd = hwnd
+			win32.ApplyOverlayStyles(hwnd, true, true)
+			h.styled = true
+		}
+	}
+
+	// Escape closes transient overlays (hub / unpinned price check).
+	if inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
+		h.HideWidget(domain.WidgetHub)
+		h.mu.Lock()
+		if l, ok := h.layouts[domain.WidgetPriceCheck]; ok && !l.Pinned {
+			l.Visible = false
+			h.layouts[domain.WidgetPriceCheck] = l
+		}
+		h.mu.Unlock()
+	}
+
+	// Dynamic click-through toggle using DPI-consistent coordinates so hit-testing
+	// matches activeRects accurately at 100%, 125%, 150%, and 200% Windows scaling.
+	cx, cy := win32.CursorPos()
+	scale := ebiten.Monitor().DeviceScaleFactor()
+	if scale <= 0 {
+		scale = 1.0
+	}
+	fcx, fcy := float32(float64(cx)/scale), float32(float64(cy)/scale)
+	overUI := false
+	if h.draggingID != "" {
+		overUI = true
+	} else {
+		for _, r := range h.activeRects {
+			if r.Contains(fcx, fcy) {
+				overUI = true
+				break
+			}
+		}
+	}
+	wantPassthrough := !overUI
+	if wantPassthrough != h.passthrough {
+		h.passthrough = wantPassthrough
+		ebiten.SetWindowMousePassthrough(wantPassthrough)
+		if h.hwnd != 0 {
+			win32.ApplyOverlayStyles(h.hwnd, wantPassthrough, true)
+		}
+	}
+
+	// Handle widget drag-and-drop.
+	mx, my := ebiten.CursorPosition()
+	fmx, fmy := float32(mx), float32(my)
+	if h.draggingID != "" {
+		if ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft) {
+			h.mu.Lock()
+			if l, ok := h.layouts[h.draggingID]; ok {
+				l.X = max(0, min(float32(h.screenW-120), fmx-h.dragOffsetX))
+				l.Y = max(0, min(float32(h.screenH-40), fmy-h.dragOffsetY))
+				h.layouts[h.draggingID] = l
+			}
+			h.mu.Unlock()
+		} else {
+			h.draggingID = ""
+			h.persistLayouts()
+		}
+	} else if inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) && overUI {
+		// Buttons take priority over drag handles.
+		clicked := false
+		for i := len(h.hits) - 1; i >= 0; i-- {
+			if h.hits[i].Rect.Contains(fmx, fmy) {
+				if h.hits[i].OnClick != nil {
+					h.hits[i].OnClick()
+				}
+				clicked = true
+				break
+			}
+		}
+		if !clicked {
+			for i := len(h.drags) - 1; i >= 0; i-- {
+				if h.drags[i].Rect.Contains(fmx, fmy) {
+					d := h.drags[i]
+					h.draggingID = d.ID
+					h.dragOffsetX = fmx - d.Rect.X
+					h.dragOffsetY = fmy - d.Rect.Y
+					break
+				}
+			}
+		}
+	}
+
+	// Zero-idle visibility control: hide when no widget is visible OR when PoE2
+	// loses focus and auto_hide_on_blur is enabled (keeps overlay off Chrome/Discord).
+	shouldShow := h.anyVisible()
+	if shouldShow {
+		h.mu.RLock()
+		autoHide := h.snap.AutoHideOnBlur
+		gameFound := h.snap.GameWindow.Found
+		gameFG := h.snap.GameWindow.Foreground
+		hubOpen := h.layouts[domain.WidgetHub].Visible || h.layouts[domain.WidgetSettings].Visible
+		h.mu.RUnlock()
+		if autoHide && gameFound && !gameFG && !hubOpen {
+			shouldShow = false
+		}
+	}
+	if shouldShow {
+		if h.hiddenOS && h.hwnd != 0 {
+			win32.ShowWindowNoActivate(h.hwnd)
+			h.hiddenOS = false
+		}
+		ebiten.SetTPS(60)
+	} else {
+		if !h.hiddenOS && h.hwnd != 0 {
+			win32.HideWindow(h.hwnd)
+			h.hiddenOS = true
+		}
+		ebiten.SetTPS(10)
+	}
+	return nil
+}
+
+// Draw renders all visible widgets ordered by ZOrder plus expiring toast notifications.
+func (h *OverlayHost) Draw(screen *ebiten.Image) {
+	h.hits = h.hits[:0]
+	h.drags = h.drags[:0]
+	h.activeRects = h.activeRects[:0]
+
+	h.mu.RLock()
+	snap := h.snap
+	layouts := make([]domain.WidgetLayout, 0, len(h.layouts))
+	for _, l := range h.layouts {
+		if l.Visible {
+			layouts = append(layouts, l)
+		}
+	}
+	h.mu.RUnlock()
+
+	sort.Slice(layouts, func(i, j int) bool {
+		return layouts[i].ZOrder < layouts[j].ZOrder
+	})
+
+	mx, my := ebiten.CursorPosition()
+	fmx, fmy := float32(mx), float32(my)
+
+	for _, l := range layouts {
+		if rect, ok := h.renderWidget(screen, l, snap, fmx, fmy); ok {
+			h.activeRects = append(h.activeRects, rect)
+		}
+	}
+
+	// Bottom-right non-blocking toasts.
+	ty := float32(h.screenH - 56)
+	now := time.Now()
+	for i := len(snap.Toasts) - 1; i >= 0; i-- {
+		toast := snap.Toasts[i]
+		if now.Sub(toast.CreatedAt) > toast.TTL {
+			continue
+		}
+		tr := rectF{X: float32(h.screenW - 336), Y: ty, W: 316, H: 40}
+		vector.FillRect(screen, tr.X, tr.Y, tr.W, tr.H, h.theme.BgCard, false)
+		vector.FillRect(screen, tr.X, tr.Y, 3, tr.H, h.theme.ToneColor(toast.Level), false)
+		vector.StrokeRect(screen, tr.X, tr.Y, tr.W, tr.H, 1, h.theme.BorderDim, false)
+		drawText(screen, h.theme.FontSmall, truncate(toast.Title, 40), float64(tr.X+10), float64(tr.Y+6), h.theme.TextPrimary)
+		drawText(screen, h.theme.FontSmall, truncate(toast.Body, 46), float64(tr.X+10), float64(tr.Y+22), h.theme.TextMuted)
+		ty -= 46
+	}
+}
+
+// Layout keeps crisp 1:1 physical pixel mapping.
+func (h *OverlayHost) Layout(_, _ int) (int, int) {
+	return h.screenW, h.screenH
+}
+
+func (h *OverlayHost) anyVisible() bool {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	for _, l := range h.layouts {
+		if l.Visible {
+			return true
+		}
+	}
+	return len(h.snap.Toasts) > 0
+}
+
+func (h *OverlayHost) isVisible(id domain.WidgetID) bool {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.layouts[id].Visible
+}
+
+func (h *OverlayHost) togglePin(id domain.WidgetID) {
+	h.mu.Lock()
+	if l, ok := h.layouts[id]; ok {
+		l.Pinned = !l.Pinned
+		h.layouts[id] = l
+	}
+	h.mu.Unlock()
+	h.persistLayouts()
+}
+
+func (h *OverlayHost) toggleMod(idx int, defaultVal bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	cur := defaultVal
+	if v, ok := h.modOverrides[idx]; ok {
+		cur = v
+	}
+	h.modOverrides[idx] = !cur
+}
+
+func (h *OverlayHost) isModSelected(idx int, defaultVal bool) bool {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	if v, ok := h.modOverrides[idx]; ok {
+		return v
+	}
+	return defaultVal
+}
+
+func (h *OverlayHost) cycleStatus() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	order := []string{"securable", "available", "online", "any"}
+	cur := 0
+	for i, s := range order {
+		if s == h.statusOpt {
+			cur = i
+			break
+		}
+	}
+	h.statusOpt = order[(cur+1)%len(order)]
+}
+
+func (h *OverlayHost) effectiveStatus(snap domain.OverlaySnapshot) string {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	if h.statusOpt != "" {
+		return h.statusOpt
+	}
+	if snap.StatusOption != "" {
+		return snap.StatusOption
+	}
+	return "securable"
+}
+
+func (h *OverlayHost) persistLayouts() {
+	if h.cb.OnLayoutChange == nil {
+		return
+	}
+	h.mu.RLock()
+	out := make([]domain.WidgetLayout, 0, len(h.layouts))
+	for _, l := range h.layouts {
+		out = append(out, l)
+	}
+	h.mu.RUnlock()
+	h.cb.OnLayoutChange(out)
+}

@@ -1,0 +1,41 @@
+name: Bug report
+description: Report a crash, parsing error, overlay glitch, or rate-limit issue.
+labels: ["bug"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      placeholder: "v0.0.1"
+    validations:
+      required: true
+  - type: dropdown
+    id: display
+    attributes:
+      label: PoE2 Display Mode & DPI
+      options:
+        - Windowed Fullscreen (100% DPI)
+        - Windowed Fullscreen (125-150% DPI)
+        - Windowed
+        - Exclusive Fullscreen
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. Hover item\n2. Press Ctrl+D\n3. ..."
+    validations:
+      required: true
+  - type: textarea
+    id: item
+    attributes:
+      label: Item text / Client.txt line (if parser issue)
+      description: Please remove any account names or personal info. Never paste POESESSID!
+      render: text
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant log output
+      description: Double-check no POESESSID or tokens are included.
+      render: text

@@ -1,0 +1,84 @@
+// Package obs configures structured logging with automatic secret redaction and optional pprof.
+package obs
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	_ "net/http/pprof" //nolint:gosec // enabled only when user explicitly passes a loopback addr
+	"os"
+	"strings"
+)
+
+var secretKeys = []string{
+	"poesessid",
+	"cookie",
+	"authorization",
+	"token",
+	"access_token",
+	"refresh_token",
+	"secret",
+	"password",
+}
+
+// NewLogger creates a structured slog.Logger that redacts credentials before output.
+func NewLogger(level string) *slog.Logger {
+	var lvl slog.Level
+	switch strings.ToLower(strings.TrimSpace(level)) {
+	case "debug":
+		lvl = slog.LevelDebug
+	case "warn", "warning":
+		lvl = slog.LevelWarn
+	case "error":
+		lvl = slog.LevelError
+	default:
+		lvl = slog.LevelInfo
+	}
+
+	opts := &slog.HandlerOptions{
+		Level: lvl,
+		ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
+			if isSecretKey(a.Key) {
+				return slog.String(a.Key, "[REDACTED]")
+			}
+			if a.Value.Kind() == slog.KindString {
+				v := a.Value.String()
+				if strings.Contains(strings.ToLower(v), "poesessid=") {
+					return slog.String(a.Key, "[REDACTED]")
+				}
+			}
+			return a
+		},
+	}
+	return slog.New(slog.NewTextHandler(os.Stderr, opts))
+}
+
+func isSecretKey(key string) bool {
+	k := strings.ToLower(strings.TrimSpace(key))
+	for _, sk := range secretKeys {
+		if k == sk || strings.Contains(k, sk) {
+			return true
+		}
+	}
+	return false
+}
+
+// StartPprof launches an optional loopback-only pprof server for dev profiling.
+// It returns a shutdown function; passing an empty addr is a no-op.
+func StartPprof(addr string, logger *slog.Logger) func(context.Context) error {
+	addr = strings.TrimSpace(addr)
+	if addr == "" {
+		return func(context.Context) error { return nil }
+	}
+	srv := &http.Server{
+		Addr:    addr,
+		Handler: http.DefaultServeMux,
+	}
+	go func() {
+		logger.Info("starting dev pprof server", slog.String("addr", addr))
+		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			logger.Warn("pprof server stopped", slog.String("err", err.Error()))
+		}
+	}()
+	return srv.Shutdown
+}

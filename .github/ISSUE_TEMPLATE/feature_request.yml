@@ -1,0 +1,23 @@
+name: Feature request
+description: Suggest an overlay widget, PoE2 helper, or optimization.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+    validations:
+      required: true
+  - type: checkboxes
+    id: tos
+    attributes:
+      label: GGG ToS Check
+      options:
+        - label: This feature does NOT read game memory, inject DLLs, or automate multi-step gameplay actions.
+          required: true
