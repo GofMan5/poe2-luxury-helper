@@ -87,7 +87,72 @@ func MatchItem(item *domain.Item, idx *domain.StatIndex) {
 		m.MatchScore = 1.0
 	}
 
+	limitInitialRareSelection(item)
 	item.PseudoMods = ComputePseudoMods(item.Mods)
+}
+
+// limitInitialRareSelection keeps initial auto-search queries realistic for Rare items
+// by selecting at most the 3 highest-priority matched mods instead of an overly strict 6-mod AND.
+func limitInitialRareSelection(item *domain.Item) {
+	if item.Rarity != domain.RarityRare {
+		return
+	}
+	matched := 0
+	for i := range item.Mods {
+		if item.Mods[i].Selected && item.Mods[i].StatID != "" {
+			matched++
+		}
+	}
+	if matched <= 3 {
+		return
+	}
+	type scored struct {
+		idx   int
+		score int
+	}
+	cands := make([]scored, 0, matched)
+	for i, m := range item.Mods {
+		if !m.Selected || m.StatID == "" {
+			continue
+		}
+		sc := 10
+		lc := strings.ToLower(m.Template)
+		switch {
+		case strings.Contains(lc, "movement speed"):
+			sc = 100
+		case strings.Contains(lc, "maximum life"), strings.Contains(lc, "spirit"):
+			sc = 90
+		case strings.Contains(lc, "to all elemental resistances"), strings.Contains(lc, "chaos resistance"):
+			sc = 85
+		case strings.Contains(lc, "resistance"):
+			sc = 80
+		case strings.Contains(lc, "physical damage"), strings.Contains(lc, "critical"):
+			sc = 75
+		case strings.Contains(lc, "energy shield"), strings.Contains(lc, "evasion"), strings.Contains(lc, "armour"):
+			sc = 70
+		case strings.Contains(lc, "strength"), strings.Contains(lc, "dexterity"), strings.Contains(lc, "intelligence"), strings.Contains(lc, "all attributes"):
+			sc = 65
+		}
+		if m.Tier == 1 {
+			sc += 20
+		} else if m.Tier == 2 {
+			sc += 10
+		}
+		cands = append(cands, scored{idx: i, score: sc})
+	}
+	for i := range item.Mods {
+		item.Mods[i].Selected = false
+	}
+	for range min(3, len(cands)) {
+		bestPos := 0
+		for j := 1; j < len(cands); j++ {
+			if cands[j].score > cands[bestPos].score {
+				bestPos = j
+			}
+		}
+		item.Mods[cands[bestPos].idx].Selected = true
+		cands[bestPos].score = -1
+	}
 }
 
 func pickBestCandidate(cands []domain.StatEntry, kind string) domain.StatEntry {

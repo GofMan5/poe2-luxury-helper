@@ -43,17 +43,25 @@ const secretPOESESSID = "poesessid"
 // App coordinates all services, adapters, and background workers.
 type App struct {
 	cfg     domain.AppConfig
+	cfgPath string
 	logger  *slog.Logger
 	store   domain.Store
 	secrets domain.SecretStore
 	clip    domain.Clipboard
 	eco     *economy.Resolver
-	trade   *trade2.Client
+	trade   domain.TradeClient
 	overlay domain.OverlayHost
+	hkMgr   *hotkey.Manager
 
 	statsIdx  atomic.Pointer[domain.StatIndex]
 	session   atomic.Value // string
 	searchSeq atomic.Uint64
+
+	sendCopyFn func(advanced bool) error
+	cursorFn   func() (int, int)
+	openURLFn  func(string) error
+	detectFn   func() domain.GameWindowState
+	fgFn       func() bool
 
 	mu    sync.Mutex
 	state domain.OverlaySnapshot
@@ -63,6 +71,13 @@ type App struct {
 	cancel   context.CancelFunc
 	bgCtx    context.Context
 	bgWG     sync.WaitGroup
+}
+
+// SetConfigPath records the path used when saving Settings changes to disk.
+func (a *App) SetConfigPath(path string) {
+	a.mu.Lock()
+	a.cfgPath = path
+	a.mu.Unlock()
 }
 
 // New wires all components via manual constructor injection.
@@ -90,13 +105,18 @@ func New(ctx context.Context, cfg domain.AppConfig, logger *slog.Logger) (*App, 
 	ua := fmt.Sprintf("POE2LuxuryHelper/0.1 (contact: %s)", contact)
 
 	a := &App{
-		cfg:      cfg,
-		logger:   logger,
-		store:    store,
-		secrets:  sec,
-		clip:     clipboard.New(),
-		hotkeyCh: make(chan domain.HotkeyAction, 8),
-		logCh:    make(chan domain.LogEvent, 64),
+		cfg:        cfg,
+		logger:     logger,
+		store:      store,
+		secrets:    sec,
+		clip:       clipboard.New(),
+		hotkeyCh:   make(chan domain.HotkeyAction, 8),
+		logCh:      make(chan domain.LogEvent, 64),
+		sendCopyFn: win32.SendSingleCopyShortcut,
+		cursorFn:   win32.CursorPos,
+		openURLFn:  win32.OpenURL,
+		detectFn:   win32.DetectPoE2Window,
+		fgFn:       win32.IsPoE2Foreground,
 	}
 	a.statsIdx.Store(statmatch.DefaultCoreIndex())
 	a.session.Store("")
@@ -120,11 +140,16 @@ func New(ctx context.Context, cfg domain.AppConfig, logger *slog.Logger) (*App, 
 		League:         cfg.General.League,
 		Language:       cfg.General.Language,
 		StatusOption:   cfg.Trade.StatusOption,
+		Theme:          cfg.Overlay.Theme,
+		AccentColor:    cfg.Overlay.AccentColor,
+		FontScale:      cfg.Overlay.FontScale,
+		UIScale:        cfg.Overlay.UIScale,
 		Opacity:        cfg.Overlay.Opacity,
 		CopyMode:       cfg.ToS.CopyMode,
 		ChatCopyOnly:   cfg.ToS.ChatCopyOnly,
 		AutoHideOnBlur: cfg.Overlay.AutoHideOnBlur,
 		HasPOESESSID:   a.hasSession(),
+		Hotkeys:        hotkeySummary(cfg),
 		Economy:        a.eco.Snapshot(),
 		ChatCommands:   cfg.ChatCommands,
 		CheatSheets:    cheatsheets.DefaultSheets(),
@@ -144,6 +169,7 @@ func New(ctx context.Context, cfg domain.AppConfig, logger *slog.Logger) (*App, 
 		OnSavePOESESSID:      a.savePOESESSIDFromClipboard,
 		OnLeagueChange:       a.changeLeague,
 		OnLayoutChange:       a.saveLayouts,
+		OnSettingsChange:     a.applySettings,
 		OnPanicHide:          func() { a.overlay.HideAll() },
 		OnRefreshEconomy:     a.triggerEconomyRefresh,
 		OnQuit: func() {
@@ -155,9 +181,41 @@ func New(ctx context.Context, cfg domain.AppConfig, logger *slog.Logger) (*App, 
 			}
 		},
 	}
-	a.overlay = ebitenov.NewOverlayHost(cfg.Overlay.Opacity, cb)
+	a.overlay = ebitenov.NewOverlayHost(ebitenov.StyleConfig{
+		Theme:       cfg.Overlay.Theme,
+		AccentColor: cfg.Overlay.AccentColor,
+		FontScale:   cfg.Overlay.FontScale,
+		UIScale:     cfg.Overlay.UIScale,
+		Opacity:     cfg.Overlay.Opacity,
+	}, cb)
 	a.pushSnapshot()
 	return a, nil
+}
+
+func hotkeySummary(cfg domain.AppConfig) domain.HotkeySummary {
+	return domain.HotkeySummary{
+		OnlyInGame:       cfg.Hotkeys.OnlyInGame,
+		Preset:           cfg.Hotkeys.Preset,
+		PriceCheck:       cfg.Hotkeys.PriceCheck,
+		PriceCheckPinned: cfg.Hotkeys.PriceCheckPinned,
+		Wiki:             cfg.Hotkeys.Wiki,
+		WidgetHub:        cfg.Hotkeys.WidgetHub,
+		Hideout:          cfg.Hotkeys.Hideout,
+		CharSelect:       cfg.Hotkeys.CharSelect,
+		PanicHide:        cfg.Hotkeys.PanicHide,
+	}
+}
+
+func hotkeyBindings(cfg domain.AppConfig) []hotkey.Binding {
+	return []hotkey.Binding{
+		{Chord: cfg.Hotkeys.PriceCheck, Action: domain.ActionPriceCheck},
+		{Chord: cfg.Hotkeys.PriceCheckPinned, Action: domain.ActionPriceCheckPinned},
+		{Chord: cfg.Hotkeys.Wiki, Action: domain.ActionOpenWiki},
+		{Chord: cfg.Hotkeys.WidgetHub, Action: domain.ActionToggleWidgetHub},
+		{Chord: cfg.Hotkeys.Hideout, Action: domain.ActionHideout},
+		{Chord: cfg.Hotkeys.CharSelect, Action: domain.ActionCharSelect},
+		{Chord: cfg.Hotkeys.PanicHide, Action: domain.ActionPanicHide},
+	}
 }
 
 // Run starts background workers, system tray, and the main-thread overlay window loop.
@@ -207,23 +265,20 @@ func (a *App) Run(parentCtx context.Context) error {
 		})
 	}
 
-	// 2. Global hotkeys.
-	hkMgr := hotkey.NewManager(a.hotkeyCh, a.logger)
-	bindings := []hotkey.Binding{
-		{Chord: a.cfg.Hotkeys.PriceCheck, Action: domain.ActionPriceCheck},
-		{Chord: a.cfg.Hotkeys.PriceCheckPinned, Action: domain.ActionPriceCheckPinned},
-		{Chord: a.cfg.Hotkeys.Wiki, Action: domain.ActionOpenWiki},
-		{Chord: a.cfg.Hotkeys.WidgetHub, Action: domain.ActionToggleWidgetHub},
-		{Chord: a.cfg.Hotkeys.Hideout, Action: domain.ActionHideout},
-		{Chord: a.cfg.Hotkeys.CharSelect, Action: domain.ActionCharSelect},
-		{Chord: a.cfg.Hotkeys.PanicHide, Action: domain.ActionPanicHide},
-	}
+	// 2. Focus-gated hotkeys (only registered while PoE2 is foreground by default).
+	hkMgr := hotkey.NewManager(a.hotkeyCh, a.logger).
+		WithFocusCheck(a.fgFn).
+		WithOnlyInGame(a.cfg.Hotkeys.OnlyInGame)
+	a.mu.Lock()
+	a.hkMgr = hkMgr
+	bindings := hotkeyBindings(a.cfg)
+	a.mu.Unlock()
 	g.Go(func() error { return hkMgr.Start(gCtx, bindings) })
 
 	// 3. Client.txt tailer (auto-detected if empty).
 	logPath := strings.TrimSpace(a.cfg.General.ClientLogPath)
 	if logPath == "" {
-		win := win32.DetectPoE2Window()
+		win := a.detectFn()
 		logPath = win32.AutoDetectClientLog(win.ExecutablePath)
 	}
 	tailer := logtail.NewTailer(logPath, a.logCh, a.logger)
@@ -232,27 +287,29 @@ func (a *App) Run(parentCtx context.Context) error {
 	// 4. Event dispatcher (hotkeys + Client.txt events).
 	g.Go(func() error { return a.runEventLoop(gCtx) })
 
-	// 5. Window watcher (foreground, DPI, Exclusive Fullscreen warning).
+	// 5. Window watcher (foreground, DPI, Exclusive Fullscreen warning, hotkey focus gating).
 	g.Go(func() error { return a.runWindowWatch(gCtx) })
 
 	// 6. Background economy + trade2 stats sync.
 	g.Go(func() error { return a.runEconomySync(gCtx) })
 
 	// 7. Start enabled Live Search WebSocket watchers persisted in SQLite.
-	if savedLive, lErr := a.store.LoadLiveSearches(gCtx); lErr == nil && len(savedLive) > 0 {
-		debounce := time.Duration(max(100, a.cfg.Trade.LiveSearchDebounceMS)) * time.Millisecond
-		watcher := trade2.NewLiveWatcher(a.trade, debounce, func() domain.CurrencyRates {
-			return a.eco.Snapshot().Rates
-		}, a.logger)
-		for _, ls := range savedLive {
-			if !ls.Enabled || ls.QueryID == "" {
-				continue
+	if tc, ok := a.trade.(*trade2.Client); ok {
+		if savedLive, lErr := a.store.LoadLiveSearches(gCtx); lErr == nil && len(savedLive) > 0 {
+			debounce := time.Duration(max(100, a.cfg.Trade.LiveSearchDebounceMS)) * time.Millisecond
+			watcher := trade2.NewLiveWatcher(tc, debounce, func() domain.CurrencyRates {
+				return a.eco.Snapshot().Rates
+			}, a.logger)
+			for _, ls := range savedLive {
+				if !ls.Enabled || ls.QueryID == "" {
+					continue
+				}
+				cfg := ls
+				g.Go(func() error {
+					watcher.Watch(gCtx, cfg, a.handleLiveMatch)
+					return nil
+				})
 			}
-			cfg := ls
-			g.Go(func() error {
-				watcher.Watch(gCtx, cfg, a.handleLiveMatch)
-				return nil
-			})
 		}
 	}
 
@@ -304,18 +361,27 @@ func (a *App) handleHotkey(act domain.HotkeyAction) {
 func (a *App) handlePriceCheck(pinned bool) {
 	item, err := a.readItemFromCursor()
 	if err != nil {
-		a.addToast("warn", "Price Check", "Hover an item (or press Ctrl+C first)")
+		a.logger.Warn("price check could not read item", slog.String("err", err.Error()))
+		a.addToast("warn", "Price Check", "Hover an item in PoE2 (or press Ctrl+C)")
 		return
 	}
 	statmatch.MatchItem(&item, a.statsIdx.Load())
 
 	snap := a.eco.Snapshot()
-	cx, cy := win32.CursorPos()
+	cx, cy := a.cursorFn()
+
+	a.mu.Lock()
+	league := a.cfg.General.League
+	statusOpt := a.cfg.Trade.StatusOption
+	modRange := a.cfg.Trade.ModRangePercent
+	dangerMods := a.cfg.MapCheck.DangerMods
+	warnMods := a.cfg.MapCheck.WarnMods
+	a.mu.Unlock()
 
 	res := &domain.PriceCheckResult{
 		Item:      item,
 		WikiURL:   query.WikiURL(item),
-		StatusOpt: a.cfg.Trade.StatusOption,
+		StatusOpt: statusOpt,
 		FetchedAt: time.Now(),
 	}
 	if lm, ok := snap.Lookup(item.LookupKey()); ok {
@@ -324,7 +390,7 @@ func (a *App) handlePriceCheck(pinned bool) {
 
 	var mapRep *domain.MapReport
 	if item.Class == domain.ClassWaystone {
-		mapRep = mapcheck.Evaluate(item, a.cfg.MapCheck.DangerMods, a.cfg.MapCheck.WarnMods)
+		mapRep = mapcheck.Evaluate(item, dangerMods, warnMods)
 		res.MapReport = mapRep
 	}
 
@@ -343,12 +409,12 @@ func (a *App) handlePriceCheck(pinned bool) {
 		a.overlay.ShowWidget(domain.WidgetMapCheck, false)
 	}
 
-	// Automatically run live trade2 search for rares/uniques without local cache match.
-	if res.LocalMatch == nil && item.Rarity != domain.RarityCurrency {
+	// Automatically run live trade2 search when there is no local economy cache hit.
+	if res.LocalMatch == nil {
 		a.triggerLiveTradeSearch(item, domain.TradeQueryOptions{
-			League:          a.cfg.General.League,
-			StatusOption:    a.cfg.Trade.StatusOption,
-			ModRangePercent: a.cfg.Trade.ModRangePercent,
+			League:          league,
+			StatusOption:    statusOpt,
+			ModRangePercent: modRange,
 			UseWaystoneTier: item.Class == domain.ClassWaystone,
 		})
 	}
@@ -356,21 +422,41 @@ func (a *App) handlePriceCheck(pinned bool) {
 
 func (a *App) readItemFromCursor() (domain.Item, error) {
 	prev, _ := a.clip.ReadText()
-	if strings.EqualFold(a.cfg.ToS.CopyMode, "hotkey") {
-		if err := win32.SendSingleCopyShortcut(true); err == nil {
-			// Poll up to 240ms for PoE2 to populate the clipboard after Ctrl+Alt+C.
+	a.mu.Lock()
+	copyMode := a.cfg.ToS.CopyMode
+	a.mu.Unlock()
+
+	if strings.EqualFold(copyMode, "hotkey") && a.sendCopyFn != nil {
+		// Try advanced copy (Ctrl+Alt+C) first for tier/roll ranges, then plain Ctrl+C.
+		for _, advanced := range []bool{true, false} {
+			if err := a.sendCopyFn(advanced); err != nil {
+				a.logger.Warn("send copy shortcut failed", slog.Bool("advanced", advanced), slog.String("err", err.Error()))
+				continue
+			}
 			for range 12 {
-				time.Sleep(20 * time.Millisecond)
-				if cur, rErr := a.clip.ReadText(); rErr == nil && cur != "" && cur != prev {
-					item, parseErr := parser.Parse(cur)
-					if prev != "" {
-						_ = a.clip.WriteText(prev)
-					}
-					return item, parseErr
+				time.Sleep(18 * time.Millisecond)
+				cur, rErr := a.clip.ReadText()
+				if rErr != nil || cur == "" || cur == prev {
+					continue
 				}
+				item, parseErr := parser.Parse(cur)
+				if prev != "" {
+					_ = a.clip.WriteText(prev)
+				}
+				if parseErr != nil {
+					return domain.Item{}, parseErr
+				}
+				a.logger.Info("item read via hotkey copy",
+					slog.String("name", item.DisplayName()),
+					slog.Bool("advanced", item.AdvancedCopied),
+					slog.Int("mods", len(item.Mods)),
+				)
+				return item, nil
 			}
 		}
+		a.logger.Debug("clipboard did not change after copy shortcut; falling back to existing clipboard")
 	}
+
 	raw, err := a.clip.ReadText()
 	if err != nil {
 		return domain.Item{}, err
@@ -495,23 +581,31 @@ func (a *App) handleLogEvent(ctx context.Context, ev domain.LogEvent) {
 }
 
 func (a *App) runWindowWatch(ctx context.Context) error {
-	ticker := time.NewTicker(500 * time.Millisecond)
+	// Fast 150ms poll so Alt+Tab immediately releases hotkeys and hides the overlay.
+	ticker := time.NewTicker(150 * time.Millisecond)
 	defer ticker.Stop()
 	warnedFS := false
+	var lastWS domain.GameWindowState
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
 		case <-ticker.C:
-			ws := win32.DetectPoE2Window()
+			ws := a.detectFn()
+			if a.hkMgr != nil {
+				a.hkMgr.SetActive(ws.Found && ws.Foreground && !ws.Minimized)
+			}
 			if ws.ExclusiveFullscreen && !warnedFS {
 				warnedFS = true
 				a.addToast("warn", "Display Mode", "Switch PoE2 to Windowed Fullscreen for overlay")
 			}
-			a.mu.Lock()
-			a.state.GameWindow = ws
-			a.mu.Unlock()
-			a.pushSnapshot()
+			if ws != lastWS {
+				lastWS = ws
+				a.mu.Lock()
+				a.state.GameWindow = ws
+				a.mu.Unlock()
+				a.pushSnapshot()
+			}
 		}
 	}
 }
@@ -658,8 +752,68 @@ func (a *App) copyWithToast(text string) {
 }
 
 func (a *App) openURL(u string) {
-	if err := win32.OpenURL(u); err != nil {
+	if err := a.openURLFn(u); err != nil {
 		a.addToast("error", "Open URL Failed", err.Error())
+	}
+}
+
+func (a *App) applySettings(upd domain.OverlaySettingsUpdate) {
+	a.mu.Lock()
+	if upd.Theme != "" {
+		a.cfg.Overlay.Theme = upd.Theme
+		a.state.Theme = upd.Theme
+	}
+	if upd.AccentColor != "" {
+		a.cfg.Overlay.AccentColor = upd.AccentColor
+		a.state.AccentColor = upd.AccentColor
+	}
+	if upd.FontScale >= 0.85 && upd.FontScale <= 1.40 {
+		a.cfg.Overlay.FontScale = upd.FontScale
+		a.state.FontScale = upd.FontScale
+	}
+	if upd.UIScale >= 0.85 && upd.UIScale <= 1.35 {
+		a.cfg.Overlay.UIScale = upd.UIScale
+		a.state.UIScale = upd.UIScale
+	}
+	if upd.Opacity >= 0.55 && upd.Opacity <= 1.0 {
+		a.cfg.Overlay.Opacity = upd.Opacity
+		a.state.Opacity = upd.Opacity
+	}
+	a.cfg.Overlay.AutoHideOnBlur = upd.AutoHideOnBlur
+	a.state.AutoHideOnBlur = upd.AutoHideOnBlur
+	if upd.CopyMode == "hotkey" || upd.CopyMode == "manual" {
+		a.cfg.ToS.CopyMode = upd.CopyMode
+		a.state.CopyMode = upd.CopyMode
+	}
+	if upd.StatusOption != "" {
+		a.cfg.Trade.StatusOption = upd.StatusOption
+		a.state.StatusOption = upd.StatusOption
+	}
+	hotkeyChanged := false
+	if upd.HotkeyPreset != "" && upd.HotkeyPreset != a.cfg.Hotkeys.Preset {
+		ApplyHotkeyPreset(&a.cfg, upd.HotkeyPreset)
+		hotkeyChanged = true
+	}
+	if upd.OnlyInGame != a.cfg.Hotkeys.OnlyInGame {
+		a.cfg.Hotkeys.OnlyInGame = upd.OnlyInGame
+		hotkeyChanged = true
+	}
+	a.state.Hotkeys = hotkeySummary(a.cfg)
+	hkMgr := a.hkMgr
+	bindings := hotkeyBindings(a.cfg)
+	onlyInGame := a.cfg.Hotkeys.OnlyInGame
+	cfgCopy := a.cfg
+	cfgPath := a.cfgPath
+	a.mu.Unlock()
+
+	if hotkeyChanged && hkMgr != nil {
+		hkMgr.UpdateBindings(bindings, onlyInGame)
+	}
+	a.pushSnapshot()
+	if cfgPath != "" {
+		if err := SaveConfig(cfgPath, cfgCopy); err != nil {
+			a.logger.Warn("failed to save config", slog.String("err", err.Error()))
+		}
 	}
 }
 
@@ -694,8 +848,8 @@ func (a *App) changeLeague(league string) {
 	if league == "" {
 		return
 	}
-	a.cfg.General.League = league
 	a.mu.Lock()
+	a.cfg.General.League = league
 	a.state.League = league
 	a.mu.Unlock()
 	a.pushSnapshot()

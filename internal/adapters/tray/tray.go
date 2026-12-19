@@ -59,7 +59,7 @@ func Run(ctx context.Context, logger *slog.Logger, actions Actions) {
 	})
 
 	st.SetIcon(buildDiamondPNG()).
-		SetTooltip("POE2 Luxury Helper — Shift+Space Hub, Ctrl+D Price Check").
+		SetTooltip("POE2 Helper — Shift+Space Menu, Ctrl+E Price Check").
 		SetMenu(menu).
 		OnClick(func() {
 			if actions.OnToggleHub != nil {
@@ -78,13 +78,13 @@ func Run(ctx context.Context, logger *slog.Logger, actions Actions) {
 	}
 }
 
-// buildDiamondPNG generates a crisp 32x32 antique-gold diamond PNG in pure Go.
+// buildDiamondPNG generates a crisp 32x32 Codex emerald/graphite diamond PNG in pure Go.
 func buildDiamondPNG() []byte {
 	const size = 32
 	img := image.NewNRGBA(image.Rect(0, 0, size, size))
-	gold := color.NRGBA{R: 200, G: 162, B: 95, A: 255}
-	highlight := color.NRGBA{R: 240, G: 206, B: 132, A: 255}
-	obsidian := color.NRGBA{R: 20, G: 18, B: 16, A: 255}
+	emerald := color.NRGBA{R: 16, G: 163, B: 127, A: 255}
+	highlight := color.NRGBA{R: 52, G: 211, B: 153, A: 255}
+	graphite := color.NRGBA{R: 23, G: 23, B: 23, A: 255}
 
 	for y := range size {
 		for x := range size {
@@ -95,9 +95,9 @@ func buildDiamondPNG() []byte {
 			case d <= 16 && x < size/2 && y < size/2:
 				img.SetNRGBA(x, y, highlight)
 			case d <= 18:
-				img.SetNRGBA(x, y, gold)
+				img.SetNRGBA(x, y, emerald)
 			case d <= 24:
-				img.SetNRGBA(x, y, obsidian)
+				img.SetNRGBA(x, y, graphite)
 			}
 		}
 	}

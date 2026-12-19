@@ -3,6 +3,24 @@
 All notable changes to **POE2 Luxury Helper** will be documented in this file.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), adhering to [Semantic Versioning](https://semver.org/).
 
+## [0.0.3] - 2026-12-19
+
+### Fixed
+- **CRITICAL — Full black screen on drag/hover:** Replaced Ebitengine `SetWindowMousePassthrough` toggling (whose GLFW Windows impl strips `WS_EX_LAYERED` when `LWA_ALPHA` is unset, turning the entire screen solid black until clicking empty space) with `win32.SetClickThrough`, which flips ONLY `WS_EX_TRANSPARENT` while keeping `WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE` intact.
+- **CRITICAL — Hidden Windows taskbar & Alt+Tab z-order fight:** Sized the overlay to `screenW x (screenH - 1)` so DWM never treats it as fullscreen-exclusive, demoted `HWND_TOPMOST` on `HideWindow`, removed `overrideShow` fighting Alt+Tab (only explicit tray clicks open on desktop), and switched `FindOverlayHWND` to PID-scoped `EnumWindows` plus a `Local\POE2LuxuryHelper_SingleInstance` mutex.
+- **Focus-gated hotkeys (PoE2 only):** `hotkey.Manager` now registers OS hotkeys strictly while Path of Exile 2 is the foreground window and unregisters them immediately on Alt+Tab/desktop, with 350 ms auto-repeat debounce and live hot-reload.
+- **WASD movement safety:** Added `WASD-Safe` default hotkey preset (`Ctrl+E` / `Ctrl+Alt+E` / `Alt+Q`), read-only `WaitKeysUp` settle for `W`/`A`/`S`/`D`, hardware scan codes via `MapVirtualKeyW`, and `BuildCopySequence` that preserves physically held `Ctrl`/`Alt` modifiers instead of releasing them mid-chord.
+- **Price Check reliability:** Added `Ctrl+Alt+C` → `Ctrl+C` fallback, diagnostic logging, smart top-3 mod selection for initial Rare searches (instead of an overly strict 6-mod AND), auto live search whenever local economy cache misses, and fixed `a.cfg.General.League` data race + `poe2scout` Exalt/Divine conversion.
+- **GUI log reliability:** `obs.bestEffortMultiWriter` writes to `%APPDATA%\poe2-luxury-helper\poe2overlay.log` first and never aborts on an invalid `-H=windowsgui` `os.Stderr` handle.
+- **Persistent user config path:** Default `-config` now resolves to `%APPDATA%\poe2-luxury-helper\config.toml` and Settings save atomically via `app.SaveConfig`.
+
+### Changed
+- **Codex / ChatGPT Dark-Gray Redesign:** Switched default palette to matte dark gray (`#171717` / `#212121` / `#2f2f2f`, `#10a37f` emerald accent), trimmed startup clutter to just the compact Economy pill, and matched the system tray icon.
+- **Full Appearance & Hotkey Settings:** Live theme switcher (`Codex` / `Slate` / `Obsidian`), 6 accent swatches, Font Size (`85–140%`), UI Scale (`85–135%`), Opacity (`55–100%`), `WASD`/`Classic` hotkey preset toggle, `In-Game Only`, `Hide on Alt+Tab`, `Copy Mode`, and trade status filter.
+
+### Added
+- Unit tests across `win32` (pure copy/bounds), `hotkey` (focus gating & debounce), `overlay/ebiten` (themes, scaling, defaults, Alt+Tab), `app` (config round-trip, price check, settings, race), `economy/resolver`, `poe2scout`, `trade2`, `logtail`, `obs`, `secrets` (DPAPI), `domain`, `cheatsheets`, `tray`, and `version`.
+
 ## [0.0.2] - 2026-12-19
 
 ### Fixed

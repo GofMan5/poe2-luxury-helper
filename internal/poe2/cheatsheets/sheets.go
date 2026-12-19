@@ -30,12 +30,12 @@ func DefaultSheets() []domain.CheatSheet {
 		},
 		{
 			ID:    "hotkeys",
-			Title: "PoE2 Luxury Hotkeys",
+			Title: "Hotkeys (PoE2 Only)",
 			Rows: []domain.CheatSheetRow{
-				{Key: "Ctrl + D", Value: "Price Check", Note: "Auto-hide card under cursor", Tone: "gold"},
-				{Key: "Ctrl + Alt + D", Value: "Pinned Price Check", Note: "Stays open for comparison", Tone: "gold"},
-				{Key: "Alt + W", Value: "Open PoE2DB Wiki", Note: "Lookup hovered item", Tone: "cold"},
-				{Key: "Shift + Space", Value: "Widget Hub", Note: "Toggle widgets & settings", Tone: "gold"},
+				{Key: "Ctrl + E", Value: "Price Check", Note: "WASD-safe default", Tone: "gold"},
+				{Key: "Ctrl + Alt + E", Value: "Pinned Check", Note: "Stays open for compare", Tone: "gold"},
+				{Key: "Alt + Q", Value: "PoE2DB Wiki", Note: "Lookup hovered item", Tone: "cold"},
+				{Key: "Shift + Space", Value: "Menu / Hub", Note: "Themes, fonts, widgets", Tone: "gold"},
 				{Key: "F5 / F9", Value: "/hideout / /exit", Note: "Strictly 1 action each", Tone: "muted"},
 				{Key: "Ctrl + Alt + H", Value: "Panic Hide", Note: "Hide overlay immediately", Tone: "danger"},
 			},

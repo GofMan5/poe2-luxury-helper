@@ -2,7 +2,7 @@
 
 // Package win32 provides thin, safe Win32 window interop for transparent click-through
 // overlays, foreground PoE2 detection, Per-Monitor DPI v2, and single-action hotkey helpers.
-// It NEVER reads/writes game memory, injects DLLs, or hooks DirectX.
+// It NEVER reads/writes game memory, injects DLLs, or hooks DirectX/keyboard pipelines.
 package win32
 
 import (
@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -24,31 +25,33 @@ const (
 
 	wsPopup = 0x80000000
 
-	wsExTopmost    = 0x00000008
-	wsExToolWindow = 0x00000080
-	wsExAppWindow  = 0x00040000
-	wsExNoActivate = 0x08000000
+	wsExTopmost     = 0x00000008
+	wsExTransparent = 0x00000020
+	wsExToolWindow  = 0x00000080
+	wsExAppWindow   = 0x00040000
+	wsExLayered     = 0x00080000
+	wsExNoActivate  = 0x08000000
 
 	swHide         = 0
 	swShowNoActive = 4
 
 	swpNoSize       = 0x0001
 	swpNoMove       = 0x0002
+	swpNoZOrder     = 0x0004
 	swpNoActivate   = 0x0010
 	swpFrameChanged = 0x0020
 	swpAsyncPos     = 0x4000
 
-	hwndTopmost = ^uintptr(0) // -1
+	hwndTopmost   = ^uintptr(0) // -1
+	hwndNoTopmost = ^uintptr(1) // -2
 
 	inputKeyboard    = 1
 	keyeventfKeyUp   = 0x0002
-	vkControl        = 0x11
-	vkMenu           = 0x12 // Alt
-	vkC              = 0x43
 	dpiPerMonitorV2  = ^uintptr(3) // -4
 	smCxScreen       = 0
 	smCyScreen       = 1
 	processQueryInfo = 0x1000 // PROCESS_QUERY_LIMITED_INFORMATION
+	mapVkToVsc       = 0
 )
 
 var (
@@ -57,6 +60,7 @@ var (
 	kernel32 = windows.NewLazySystemDLL("kernel32.dll")
 
 	procFindWindowW                = user32.NewProc("FindWindowW")
+	procEnumWindows                = user32.NewProc("EnumWindows")
 	procGetForegroundWindow        = user32.NewProc("GetForegroundWindow")
 	procGetWindowTextW             = user32.NewProc("GetWindowTextW")
 	procGetWindowRect              = user32.NewProc("GetWindowRect")
@@ -73,6 +77,8 @@ var (
 	procGetDpiForWindow            = user32.NewProc("GetDpiForWindow")
 	procGetWindowThreadProcessId   = user32.NewProc("GetWindowThreadProcessId")
 	procSendInput                  = user32.NewProc("SendInput")
+	procGetAsyncKeyState           = user32.NewProc("GetAsyncKeyState")
+	procMapVirtualKeyW             = user32.NewProc("MapVirtualKeyW")
 	procShellExecuteW              = shell32.NewProc("ShellExecuteW")
 	procQueryFullProcessImageNameW = kernel32.NewProc("QueryFullProcessImageNameW")
 )
@@ -97,6 +103,28 @@ type keyboardInput struct {
 	_    uint64
 }
 
+// AcquireSingleInstance creates a named per-user mutex so duplicate overlay processes
+// never fight for hotkeys or window handles. Returns (release, acquired).
+func AcquireSingleInstance(name string) (func(), bool) {
+	p, err := windows.UTF16PtrFromString(name)
+	if err != nil {
+		return func() {}, true
+	}
+	h, err := windows.CreateMutex(nil, false, p)
+	if err != nil {
+		if err == windows.ERROR_ALREADY_EXISTS {
+			if h != 0 {
+				_ = windows.CloseHandle(h)
+			}
+			return func() {}, false
+		}
+		return func() {}, true
+	}
+	return func() {
+		_ = windows.CloseHandle(h)
+	}, true
+}
+
 // EnablePerMonitorDPI enables Per-Monitor DPI Awareness v2 before creating windows.
 func EnablePerMonitorDPI() {
 	if procSetProcessDpiAwarenessCtx.Find() == nil {
@@ -104,29 +132,87 @@ func EnablePerMonitorDPI() {
 	}
 }
 
-// FindOverlayHWND locates our own overlay window by title.
+// FindOverlayHWND locates our OWN overlay window (scoped to current PID) by title.
 func FindOverlayHWND(title string) uintptr {
-	t, err := windows.UTF16PtrFromString(title)
-	if err != nil {
-		return 0
-	}
-	hwnd, _, _ := procFindWindowW.Call(0, uintptr(unsafe.Pointer(t)))
-	return hwnd
+	selfPID := uint32(os.Getpid())
+	var found uintptr
+	cb := syscall.NewCallback(func(hwnd uintptr, _ uintptr) uintptr {
+		var pid uint32
+		_, _, _ = procGetWindowThreadProcessId.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
+		if pid != selfPID {
+			return 1
+		}
+		var buf [256]uint16
+		n, _, _ := procGetWindowTextW.Call(hwnd, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
+		if n > 0 && syscall.UTF16ToString(buf[:n]) == title {
+			found = hwnd
+			return 0
+		}
+		return 1
+	})
+	_, _, _ = procEnumWindows.Call(cb, 0)
+	return found
 }
 
 // ApplyNoActivateStyles marks an Ebitengine overlay HWND as topmost, tool-window (hidden from
-// Alt+Tab/taskbar), and non-activating using SWP_ASYNCWINDOWPOS so it never deadlocks GLFW.
-// Ebitengine itself owns WS_EX_LAYERED and WS_EX_TRANSPARENT via SetWindowMousePassthrough.
+// Alt+Tab/taskbar), non-activating, and layered using SWP_ASYNCWINDOWPOS so it never deadlocks GLFW.
 func ApplyNoActivateStyles(hwnd uintptr) {
 	if hwnd == 0 {
 		return
 	}
 	ex, _, _ := procGetWindowLongPtrW.Call(hwnd, gwlExStyle)
-	ex |= wsExTopmost | wsExToolWindow | wsExNoActivate
+	ex |= wsExTopmost | wsExToolWindow | wsExNoActivate | wsExLayered | wsExTransparent
 	ex &^= wsExAppWindow
 	_, _, _ = procSetWindowLongPtrW.Call(hwnd, gwlExStyle, ex)
 	_, _, _ = procSetWindowPos.Call(hwnd, hwndTopmost, 0, 0, 0, 0,
 		swpNoMove|swpNoSize|swpNoActivate|swpFrameChanged|swpAsyncPos)
+}
+
+// EnsureOverlayStyles re-applies required styles only if a flag drifted (cheap read-only check).
+func EnsureOverlayStyles(hwnd uintptr) {
+	if hwnd == 0 {
+		return
+	}
+	ex, _, _ := procGetWindowLongPtrW.Call(hwnd, gwlExStyle)
+	want := uintptr(wsExToolWindow | wsExNoActivate | wsExLayered)
+	if (ex&want) != want || (ex&wsExAppWindow) != 0 {
+		ex |= want
+		ex &^= wsExAppWindow
+		_, _, _ = procSetWindowLongPtrW.Call(hwnd, gwlExStyle, ex)
+	}
+}
+
+// SetClickThrough toggles ONLY WS_EX_TRANSPARENT while ALWAYS keeping WS_EX_LAYERED,
+// WS_EX_NOACTIVATE, and WS_EX_TOOLWINDOW intact. This avoids GLFW's bug where calling
+// SetWindowMousePassthrough(false) strips WS_EX_LAYERED and turns the entire screen black.
+func SetClickThrough(hwnd uintptr, enabled bool) {
+	if hwnd == 0 {
+		return
+	}
+	ex, _, _ := procGetWindowLongPtrW.Call(hwnd, gwlExStyle)
+	next := ex | wsExLayered | wsExToolWindow | wsExNoActivate
+	next &^= wsExAppWindow
+	if enabled {
+		next |= wsExTransparent
+	} else {
+		next &^= wsExTransparent
+	}
+	if next != ex {
+		_, _, _ = procSetWindowLongPtrW.Call(hwnd, gwlExStyle, next)
+	}
+}
+
+// SetTopmost toggles HWND_TOPMOST asynchronously without activating or stealing focus.
+func SetTopmost(hwnd uintptr, topmost bool) {
+	if hwnd == 0 {
+		return
+	}
+	insertAfter := hwndNoTopmost
+	if topmost {
+		insertAfter = hwndTopmost
+	}
+	_, _, _ = procSetWindowPos.Call(hwnd, insertAfter, 0, 0, 0, 0,
+		swpNoMove|swpNoSize|swpNoActivate|swpAsyncPos)
 }
 
 // SetWindowBounds moves/resizes the overlay window asynchronously without activating it.
@@ -136,7 +222,7 @@ func SetWindowBounds(hwnd uintptr, r domain.Rect) {
 	}
 	_, _, _ = procSetWindowPos.Call(hwnd, hwndTopmost,
 		uintptr(r.X), uintptr(r.Y), uintptr(r.W), uintptr(r.H),
-		swpNoActivate|swpAsyncPos)
+		swpNoActivate|swpNoZOrder|swpAsyncPos)
 }
 
 // ShowWindowNoActivate displays the overlay asynchronously without stealing focus from PoE2.
@@ -145,13 +231,16 @@ func ShowWindowNoActivate(hwnd uintptr) {
 		return
 	}
 	_, _, _ = procShowWindowAsync.Call(hwnd, swShowNoActive)
+	SetTopmost(hwnd, true)
 }
 
-// HideWindow hides the overlay window asynchronously so DWM skips compositing it.
+// HideWindow demotes from topmost and hides the overlay asynchronously so DWM skips
+// compositing it and the Windows taskbar / Alt+Tab are never obstructed.
 func HideWindow(hwnd uintptr) {
 	if hwnd == 0 {
 		return
 	}
+	SetTopmost(hwnd, false)
 	_, _, _ = procShowWindowAsync.Call(hwnd, swHide)
 }
 
@@ -170,6 +259,51 @@ func PrimaryScreenSize() (int, int) {
 	w, _, _ := procGetSystemMetrics.Call(smCxScreen)
 	h, _, _ := procGetSystemMetrics.Call(smCyScreen)
 	return int(w), int(h)
+}
+
+// IsKeyDown reports whether a virtual key is currently physically pressed (read-only).
+func IsKeyDown(vk uint16) bool {
+	r, _, _ := procGetAsyncKeyState.Call(uintptr(vk))
+	return (uint16(r) & 0x8000) != 0
+}
+
+// WaitKeysUp polls read-only GetAsyncKeyState until all listed virtual keys are released
+// or timeout expires. Returns true if all keys were released in time.
+func WaitKeysUp(vks []uint16, timeout time.Duration) bool {
+	if len(vks) == 0 {
+		return true
+	}
+	deadline := time.Now().Add(timeout)
+	for {
+		allUp := true
+		for _, vk := range vks {
+			if IsKeyDown(vk) {
+				allUp = false
+				break
+			}
+		}
+		if allUp {
+			return true
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(8 * time.Millisecond)
+	}
+}
+
+// IsPoE2Foreground is a fast check for whether Path of Exile 2 owns foreground focus.
+func IsPoE2Foreground() bool {
+	hwnd := findPoE2HWND()
+	if hwnd == 0 {
+		return false
+	}
+	iconic, _, _ := procIsIconic.Call(hwnd)
+	if iconic != 0 {
+		return false
+	}
+	fg, _, _ := procGetForegroundWindow.Call()
+	return fg == hwnd
 }
 
 // DetectPoE2Window checks if Path of Exile 2 is running and currently foreground.
@@ -207,7 +341,7 @@ func DetectPoE2Window() domain.GameWindowState {
 
 	return domain.GameWindowState{
 		Found:               true,
-		Foreground:          fg == hwnd,
+		Foreground:          fg == hwnd && iconic == 0,
 		Minimized:           iconic != 0,
 		ExclusiveFullscreen: coversScreen && !isPopup,
 		ClientRect: domain.Rect{
@@ -307,22 +441,33 @@ func OpenURL(rawURL string) error {
 	return nil
 }
 
-// SendSingleCopyShortcut emits a single Ctrl+Alt+C keypress ONLY in direct response
+// SendSingleCopyShortcut emits a single Ctrl+C / Ctrl+Alt+C keypress ONLY in direct response
 // to an explicit user-triggered Price Check hotkey (see docs/poe2/tos-compliance.md).
+// It inspects physically held modifiers via GetAsyncKeyState and avoids releasing them so
+// PoE2 WASD movement (e.g. from Ctrl+Alt+D) never gets stuck receiving bare D/W presses.
 func SendSingleCopyShortcut(advanced bool) error {
-	var inputs []keyboardInput
-	inputs = append(inputs, keyboardInput{Type: inputKeyboard, Vk: vkControl})
-	if advanced {
-		inputs = append(inputs, keyboardInput{Type: inputKeyboard, Vk: vkMenu})
+	// Wait briefly if the user is still holding a letter key from the trigger chord
+	// (e.g. D/W in Ctrl+Alt+D / Alt+W) so we don't collide with movement keys.
+	WaitKeysUp([]uint16{VirtualKeyW, VirtualKeyA, VirtualKeyS, VirtualKeyD}, 140*time.Millisecond)
+
+	ctrlHeld := IsKeyDown(VirtualKeyControl)
+	altHeld := IsKeyDown(VirtualKeyMenu)
+	specs := BuildCopySequence(advanced, ctrlHeld, altHeld)
+
+	inputs := make([]keyboardInput, 0, len(specs))
+	for _, s := range specs {
+		scan, _, _ := procMapVirtualKeyW.Call(uintptr(s.VK), mapVkToVsc)
+		var flag uint32
+		if s.KeyUp {
+			flag = keyeventfKeyUp
+		}
+		inputs = append(inputs, keyboardInput{
+			Type: inputKeyboard,
+			Vk:   s.VK,
+			Scan: uint16(scan),
+			Flag: flag,
+		})
 	}
-	inputs = append(inputs,
-		keyboardInput{Type: inputKeyboard, Vk: vkC},
-		keyboardInput{Type: inputKeyboard, Vk: vkC, Flag: keyeventfKeyUp},
-	)
-	if advanced {
-		inputs = append(inputs, keyboardInput{Type: inputKeyboard, Vk: vkMenu, Flag: keyeventfKeyUp})
-	}
-	inputs = append(inputs, keyboardInput{Type: inputKeyboard, Vk: vkControl, Flag: keyeventfKeyUp})
 
 	sent, _, err := procSendInput.Call(
 		uintptr(len(inputs)),

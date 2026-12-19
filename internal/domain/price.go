@@ -1,6 +1,9 @@
 package domain
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // PriceAmount represents a monetary amount in a named PoE2 currency.
 type PriceAmount struct {
@@ -54,15 +57,7 @@ func (s *EconomySnapshot) Lookup(key string) (EconomyItem, bool) {
 }
 
 func normalizeKey(s string) string {
-	b := make([]byte, 0, len(s))
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if c >= 'A' && c <= 'Z' {
-			c += 'a' - 'A'
-		}
-		b = append(b, c)
-	}
-	return string(b)
+	return strings.ToLower(strings.TrimSpace(s))
 }
 
 // TradeListing represents a single listing returned from /api/trade2/fetch.

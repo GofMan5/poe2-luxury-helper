@@ -51,10 +51,12 @@ WS_EX_TRANSPARENT (0x00000020) — click-through (включается/выкл�
 - Снимайте `GetWindowRect` / `GetClientRect` + `ClientToScreen` окна PoE2.
 - Все карточки зажимайте (clamp) внутри рабочего прямоугольника того монитора, где находится игра/курсор, чтобы карточка цены не улетала за край экрана.
 
-### 5. Эстетика («Luxury» UI tokens)
-Чтобы оверлей выглядел премиально и **подходил эстетике PoE2**, а не как сырой dev-дебаг:
-- **Палитра:** глубокий обсидиан (`#0E0D0C` @ 88–94% alpha), тонкая золотисто-бронзовая обводка (`#C8A25F` / `#6E5A38`), тёплый кремовый текст (`#EAE3D2`), приглушённый серый для тиров/меток (`#8C8577`).
-- **Цвета редкости (PoE2-аутентичные):** Normal `#C8C8C8`, Magic `#8888FF`, Rare `#FFFF77`, Unique `#AF6025`, Currency `#AA9E82`, Gem `#1BA29B`.
-- **Типографика:** встроить (через `//go:embed`) современный гротеск с кириллицей (например, `Inter` или `Manrope`) + моноширинный для цифр/цен (`JetBrains Mono`, `tabular-nums`, чтобы цены не прыгали!).
-- **Визуальная иерархия:** крупная итоговая оценка (в `div`/`ex`/`chaos` с иконкой) + мини-спарклайн цены + компактные чипы модов с подсветкой T1/T2 и кликабельными чекбоксами фильтра.
-- **Плавные микроанимации:** 120–160 ms ease-out fade/slide при показе карточки; мгновенное закрытие по `Esc` или уходу курсора.
+### 5. Найденные реальные Win32 / GLFW грабли (v0.0.2–v0.0.3)
+- **Deadlock `SetWindowPos` в `Update()`:** синхронный `SetWindowPos(..., SWP_FRAMECHANGED)` внутри цикла Ebitengine вешает GLFW на 1-м кадре. Используем горутину + `SWP_ASYNCWINDOWPOS` + `ShowWindowAsync`.
+- **Чёрный экран при клике/драге (`GLFW SetWindowMousePassthrough`):** в `ebiten v2.10.7` (`win32_window_windows.go`) вызов `SetWindowMousePassthrough(false)` снимает `WS_EX_LAYERED` если не выставлен `LWA_ALPHA` — прозрачный OpenGL буфер становится сплошным чёрным. **Фикс:** `win32.SetClickThrough` меняет **только** `WS_EX_TRANSPARENT`, всегда сохраняя `WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE`.
+- **Пропадающий taskbar на Alt+Tab:** окно точного размера монитора (`2560x1080`) с `WS_EX_TOPMOST` триггерит полноэкранный режим DWM. **Фикс:** размер `screenW x (screenH - 1)` + сброс `HWND_TOPMOST` и `SW_HIDE` при потере фокуса PoE2 + PID-scoped `FindOverlayHWND` + single-instance mutex.
+
+### 6. Эстетика (Codex / ChatGPT Dark-Gray UI + Темы)
+- **Тема по умолчанию `codex`:** матовый графит `#171717` / `#1f1f1f` / `#2f2f2f`, чёткие 1px рамки `#3a3a3a`, мягкий белый текст `#ececec` / muted `#a1a1aa`, изумрудный акцент `#10a37f` (настраивается).
+- **Дополнительные пресеты:** `slate` (холодный графит `#14161b` / `#38bdf8`) и `obsidian` (классическое золото `#100f0e` / `#deb66c`).
+- **Настройки в реальном времени:** 6 акцентов, `FontScale` (85–140%), `UIScale` (85–135%), `Opacity` (55–100%), сохраняются в `%APPDATA%\poe2-luxury-helper\config.toml`.

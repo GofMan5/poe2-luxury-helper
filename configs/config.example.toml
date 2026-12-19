@@ -1,9 +1,9 @@
 # POE2 Luxury Helper — Example Configuration
-# Copy to config.toml (ignored by git). NEVER put POESESSID or OAuth tokens here;
-# credentials are stored encrypted via Windows DPAPI / Credential Manager.
+# Default location: %APPDATA%\poe2-luxury-helper\config.toml
+# NEVER put POESESSID or OAuth tokens here; credentials are encrypted via Windows DPAPI.
 
 [general]
-league = "auto"              # "auto" selects active challenge league (e.g. Conquerors of Wraeclast)
+league = "auto"              # "auto" selects active challenge league
 realm = "poe2"
 language = "ru"              # UI language: "ru" or "en"
 client_log_path = ""         # Auto-detect if empty
@@ -11,11 +11,9 @@ contact_email = ""           # Optional contact for User-Agent header
 log_level = "info"           # debug, info, warn, error
 
 [tos]
-# "manual"  = only read items after YOU press Ctrl+C / Ctrl+Alt+C in PoE2 (safest)
-# "hotkey"  = send one single Ctrl+Alt+C when you explicitly press the Price Check hotkey
+# "manual" = only read items after YOU press Ctrl+C / Ctrl+Alt+C in PoE2 (safest)
+# "hotkey" = send one single Ctrl+Alt+C when you explicitly press the Price Check hotkey
 copy_mode = "hotkey"
-# If true, chat command buttons copy command to clipboard (safest).
-# Never performs multi-action macros.
 chat_copy_only = true
 
 [trade]
@@ -27,26 +25,31 @@ scout_interval_minutes = 15
 live_search_debounce_ms = 350
 
 [overlay]
-opacity = 0.94
-auto_hide_on_blur = true
+theme = "codex"              # "codex" (ChatGPT dark gray), "slate", or "obsidian"
+accent_color = "#10a37f"     # Any #RRGGBB hex color
+font_scale = 1.0             # 0.85 .. 1.40
+ui_scale = 1.0               # 0.85 .. 1.35
+opacity = 0.94               # 0.55 .. 1.00
+auto_hide_on_blur = true     # Hides overlay & frees taskbar on Alt+Tab
 auto_hide_price_card = true
 price_card_margin_px = 16
 show_economy_bar = true
-show_zone_timer = true
-show_trade_whispers = true
+show_zone_timer = false
+show_trade_whispers = false
 pprof_addr = ""              # e.g. "127.0.0.1:6060" for local dev profiling only
 
 [hotkeys]
-price_check = "Ctrl+D"
-price_check_pinned = "Ctrl+Alt+D"
-wiki = "Alt+W"
+only_in_game = true          # Strictly registers hotkeys only while PoE2 is focused
+preset = "wasd"              # "wasd" (no W/A/S/D keys) or "classic" (Ctrl+D)
+price_check = "Ctrl+E"
+price_check_pinned = "Ctrl+Alt+E"
+wiki = "Alt+Q"
 widget_hub = "Shift+Space"
 hideout = "F5"
 char_select = "F9"
 panic_hide = "Ctrl+Alt+H"
 
 [map_check]
-# Substrings (case-insensitive) highlighted as dangerous on Waystones
 danger_mods = [
   "temporal chains",
   "elemental weakness",

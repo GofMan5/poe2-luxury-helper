@@ -112,6 +112,12 @@ func (c *Client) FetchSnapshot(ctx context.Context, league string) (*domain.Econ
 		return nil, fmt.Errorf("poe2scout returned no data for league %q", league)
 	}
 	snap.Rates = valuation.NormalizeRates(snap.Rates)
+	for k, it := range snap.Items {
+		it.ExaltValue = valuation.ToExalt(domain.PriceAmount{Value: it.ChaosValue, Currency: "chaos"}, snap.Rates)
+		it.DivineValue = valuation.ToDivine(domain.PriceAmount{Value: it.ChaosValue, Currency: "chaos"}, snap.Rates)
+		snap.Items[k] = it
+		snap.ByID[it.ID] = it
+	}
 	return snap, nil
 }
 

@@ -30,16 +30,17 @@ type dragRegion struct {
 }
 
 func drawCard(screen *ebiten.Image, t *Theme, r rectF, accent color.RGBA) {
-	// Outer soft shadow for floating depth over bright PoE2 scenes.
-	shadow := color.RGBA{R: 0, G: 0, B: 0, A: 120}
-	vector.FillRect(screen, r.X+3, r.Y+4, r.W, r.H, shadow, false)
-	// Main obsidian body.
+	hdrH := t.S(32)
+	// Soft flat drop shadow for depth over bright game scenes.
+	vector.FillRect(screen, r.X+2, r.Y+3, r.W, r.H, color.RGBA{R: 0, G: 0, B: 0, A: 95}, false)
+	// Matte Codex dark-gray surface.
 	vector.FillRect(screen, r.X, r.Y, r.W, r.H, t.BgCard, false)
-	// Header strip.
-	vector.FillRect(screen, r.X, r.Y, r.W, 30, t.BgHeader, false)
-	// Thin top rarity/gold accent bar.
-	vector.FillRect(screen, r.X, r.Y, r.W, 2.5, accent, false)
-	// Crisp antique-gold outer border.
+	// Subtle elevated header strip + bottom hairline divider.
+	vector.FillRect(screen, r.X, r.Y, r.W, hdrH, t.BgHeader, false)
+	vector.FillRect(screen, r.X, r.Y+hdrH-1, r.W, 1, t.BorderDim, false)
+	// Thin accent top hairline.
+	vector.FillRect(screen, r.X, r.Y, r.W, 2, accent, false)
+	// Clean 1px outer hairline.
 	vector.StrokeRect(screen, r.X, r.Y, r.W, r.H, 1.0, t.BorderDim, false)
 }
 
@@ -59,19 +60,38 @@ func drawButton(screen *ebiten.Image, t *Theme, r rectF, label string, mx, my fl
 	border := t.BorderDim
 	txt := t.TextPrimary
 	if active {
-		bg = color.RGBA{R: 86, G: 66, B: 34, A: 245}
-		border = t.BorderGold
-		txt = t.AccentGold
+		bg = t.BgActiveFill
+		border = t.AccentGold
+		txt = t.TextPrimary
 	} else if hovered {
 		bg = t.BgButtonHov
-		border = t.BorderGold
+		border = color.RGBA{
+			R: uint8(min(255, int(t.BorderDim.R)+28)),
+			G: uint8(min(255, int(t.BorderDim.G)+28)),
+			B: uint8(min(255, int(t.BorderDim.B)+28)),
+			A: 235,
+		}
 	}
 	vector.FillRect(screen, r.X, r.Y, r.W, r.H, bg, false)
 	vector.StrokeRect(screen, r.X, r.Y, r.W, r.H, 1.0, border, false)
-	w, _ := text.Measure(label, t.FontSmall, 0)
-	tx := float64(r.X) + (float64(r.W)-w)/2
-	ty := float64(r.Y) + (float64(r.H)-t.FontSmall.Size)/2 - 1
-	drawText(screen, t.FontSmall, label, tx, ty, txt)
+	if t.FontSmall != nil {
+		w, _ := text.Measure(label, t.FontSmall, 0)
+		tx := float64(r.X) + (float64(r.W)-w)/2
+		ty := float64(r.Y) + (float64(r.H)-t.FontSmall.Size)/2 - 1
+		drawText(screen, t.FontSmall, label, tx, ty, txt)
+	}
+	if onClick != nil && hits != nil {
+		*hits = append(*hits, hitButton{Rect: r, OnClick: onClick})
+	}
+}
+
+func drawSwatch(screen *ebiten.Image, t *Theme, r rectF, swatch color.RGBA, active bool, onClick func(), hits *[]hitButton) {
+	vector.FillRect(screen, r.X, r.Y, r.W, r.H, swatch, false)
+	if active {
+		vector.StrokeRect(screen, r.X-1, r.Y-1, r.W+2, r.H+2, 1.5, t.TextPrimary, false)
+	} else {
+		vector.StrokeRect(screen, r.X, r.Y, r.W, r.H, 1.0, t.BorderDim, false)
+	}
 	if onClick != nil && hits != nil {
 		*hits = append(*hits, hitButton{Rect: r, OnClick: onClick})
 	}

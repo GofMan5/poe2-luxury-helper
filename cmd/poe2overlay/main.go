@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"syscall"
 
+	"github.com/gofman5/poe2-luxury-helper/internal/adapters/platform/win32"
 	"github.com/gofman5/poe2-luxury-helper/internal/app"
 	"github.com/gofman5/poe2-luxury-helper/internal/obs"
 	"github.com/gofman5/poe2-luxury-helper/internal/version"
@@ -18,7 +19,7 @@ import (
 func main() {
 	runtime.LockOSThread()
 
-	cfgPath := flag.String("config", "configs/config.toml", "path to TOML configuration file")
+	cfgPath := flag.String("config", "", "path to TOML configuration file (defaults to user config dir)")
 	pprofAddr := flag.String("pprof", "", "optional loopback address for dev pprof (e.g. 127.0.0.1:6060)")
 	showVer := flag.Bool("version", false, "print version and exit")
 	flag.Parse()
@@ -28,7 +29,22 @@ func main() {
 		return
 	}
 
-	cfg, err := app.LoadConfig(*cfgPath)
+	release, ok := win32.AcquireSingleInstance(`Local\POE2LuxuryHelper_SingleInstance`)
+	if !ok {
+		logger := obs.NewLogger("warn")
+		logger.Warn("another poe2overlay instance is already running; exiting")
+		return
+	}
+	defer release()
+
+	resolvedCfgPath := *cfgPath
+	if resolvedCfgPath == "" {
+		if p, err := app.DefaultConfigPath(); err == nil {
+			resolvedCfgPath = p
+		}
+	}
+
+	cfg, err := app.LoadConfig(resolvedCfgPath)
 	if err != nil {
 		logger := obs.NewLogger("error")
 		logger.Error("failed to load config", "err", err)
@@ -39,6 +55,8 @@ func main() {
 	}
 
 	logger := obs.NewLogger(cfg.General.LogLevel)
+	logger.Info("starting poe2-luxury-helper", "version", version.Version, "config", resolvedCfgPath)
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -47,6 +65,7 @@ func main() {
 		logger.Error("failed to initialize app", "err", err)
 		os.Exit(1)
 	}
+	application.SetConfigPath(resolvedCfgPath)
 
 	if err := application.Run(ctx); err != nil {
 		logger.Error("application exited with error", "err", err)

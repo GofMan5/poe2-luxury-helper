@@ -53,6 +53,20 @@ type Clipboard interface {
 	WriteText(text string) error
 }
 
+// OverlaySettingsUpdate carries live appearance/behavior edits from the Settings panel.
+type OverlaySettingsUpdate struct {
+	Theme          string
+	AccentColor    string
+	FontScale      float64
+	UIScale        float64
+	Opacity        float64
+	AutoHideOnBlur bool
+	CopyMode       string
+	StatusOption   string
+	HotkeyPreset   string
+	OnlyInGame     bool
+}
+
 // OverlayCallbacks are actions triggered by the user clicking inside the overlay UI.
 type OverlayCallbacks struct {
 	OnRunLiveSearch      func(item Item, opts TradeQueryOptions)
@@ -62,9 +76,23 @@ type OverlayCallbacks struct {
 	OnSavePOESESSID      func(token string) error
 	OnLeagueChange       func(league string)
 	OnLayoutChange       func(layouts []WidgetLayout)
+	OnSettingsChange     func(upd OverlaySettingsUpdate)
 	OnPanicHide          func()
 	OnRefreshEconomy     func()
 	OnQuit               func()
+}
+
+// HotkeySummary exposes active chords for display in Settings / Cheat Sheet.
+type HotkeySummary struct {
+	OnlyInGame       bool
+	Preset           string
+	PriceCheck       string
+	PriceCheckPinned string
+	Wiki             string
+	WidgetHub        string
+	Hideout          string
+	CharSelect       string
+	PanicHide        string
 }
 
 // OverlaySnapshot is the immutable view state pushed from app layer to renderer.
@@ -72,11 +100,16 @@ type OverlaySnapshot struct {
 	League          string
 	Language        string
 	StatusOption    string
+	Theme           string
+	AccentColor     string
+	FontScale       float64
+	UIScale         float64
 	Opacity         float64
 	CopyMode        string
 	ChatCopyOnly    bool
 	AutoHideOnBlur  bool
 	HasPOESESSID    bool
+	Hotkeys         HotkeySummary
 	GameWindow      GameWindowState
 	Economy         *EconomySnapshot
 	PriceResult     *PriceCheckResult

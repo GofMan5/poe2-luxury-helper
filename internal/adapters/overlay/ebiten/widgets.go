@@ -49,65 +49,74 @@ func (h *OverlayHost) renderWidget(screen *ebiten.Image, l domain.WidgetLayout, 
 }
 
 func (h *OverlayHost) drawEconomyBar(screen *ebiten.Image, l domain.WidgetLayout, snap domain.OverlaySnapshot, mx, my float32) rectF {
-	r := rectF{X: l.X, Y: l.Y, W: 390, H: 32}
-	vector.FillRect(screen, r.X, r.Y, r.W, r.H, h.theme.BgCard, false)
-	vector.FillRect(screen, r.X, r.Y, r.W, 2, h.theme.AccentGold, false)
-	vector.StrokeRect(screen, r.X, r.Y, r.W, r.H, 1, h.theme.BorderDim, false)
-	h.drags = append(h.drags, dragRegion{ID: l.ID, Rect: rectF{X: r.X, Y: r.Y, W: r.W - 72, H: r.H}})
+	t := h.theme
+	w := t.S(348)
+	hh := t.S(30)
+	r := rectF{X: l.X, Y: l.Y, W: w, H: hh}
+	vector.FillRect(screen, r.X, r.Y, r.W, r.H, t.BgCard, false)
+	vector.FillRect(screen, r.X, r.Y, r.W, 1.5, t.AccentGold, false)
+	vector.StrokeRect(screen, r.X, r.Y, r.W, r.H, 1, t.BorderDim, false)
+	h.drags = append(h.drags, dragRegion{ID: l.ID, Rect: rectF{X: r.X, Y: r.Y, W: r.W - t.S(68), H: r.H}})
 
 	rates := valuation.DefaultRates()
 	if snap.Economy != nil {
 		rates = valuation.NormalizeRates(snap.Economy.Rates)
 	}
-	label := fmt.Sprintf("1 div = %.0f ex  |  1 div = %.1f c  |  %s",
-		rates.ExaltPerDivine, rates.ChaosPerDivine, truncate(snap.League, 16))
-	drawText(screen, h.theme.FontMono, label, float64(r.X+10), float64(r.Y+9), h.theme.TextPrimary)
+	label := fmt.Sprintf("div %.0f ex · %.1f c · %s",
+		rates.ExaltPerDivine, rates.ChaosPerDivine, truncate(snap.League, 14))
+	drawText(screen, t.FontMono, label, float64(r.X+t.S(10)), float64(r.Y+t.S(8)), t.TextPrimary)
 
-	// Rate-limit health indicator dot.
-	dotColor := h.theme.TextSuccess
+	dotColor := t.TextSuccess
 	for _, rl := range snap.RateLimits {
 		if rl.Throttled {
-			dotColor = h.theme.TextDanger
+			dotColor = t.TextDanger
 			break
 		}
 	}
-	vector.FillCircle(screen, r.X+r.W-60, r.Y+16, 4, dotColor, true)
-	drawButton(screen, h.theme, rectF{X: r.X + r.W - 46, Y: r.Y + 5, W: 40, H: 22}, "Hub", mx, my, false, func() {
+	vector.FillCircle(screen, r.X+r.W-t.S(56), r.Y+hh/2, 3.5, dotColor, true)
+	drawButton(screen, t, rectF{X: r.X + r.W - t.S(46), Y: r.Y + t.S(4), W: t.S(40), H: hh - t.S(8)}, "Menu", mx, my, h.isVisible(domain.WidgetHub), func() {
 		h.ToggleHub()
 	}, &h.hits)
 	return r
 }
 
 func (h *OverlayHost) drawPriceCheck(screen *ebiten.Image, l domain.WidgetLayout, snap domain.OverlaySnapshot, mx, my float32) rectF {
+	t := h.theme
 	res := snap.PriceResult
 	item := res.Item
-	const w float32 = 440
+	w := t.S(430)
+	hdrH := t.S(32)
+	rowH := t.S(23)
 	modsShown := min(len(item.Mods), 8)
 	listingsShown := min(len(res.Listings), 6)
-	height := float32(155 + modsShown*24 + 38)
-	if len(res.Listings) > 0 {
-		height += float32(28 + listingsShown*22)
-	} else if res.LoadingLive || res.ErrorText != "" {
-		height += 28
+	height := hdrH + t.S(114) + float32(modsShown)*rowH + t.S(38)
+	if item.Weapon != nil || item.Armour != nil || item.Waystone != nil {
+		height += t.S(18)
 	}
-	r := rectF{X: l.X, Y: l.Y, W: w, H: height}
-	accent := h.theme.RarityColor(item.Rarity)
-	drawCard(screen, h.theme, r, accent)
-	h.drags = append(h.drags, dragRegion{ID: l.ID, Rect: rectF{X: r.X, Y: r.Y, W: r.W - 76, H: 30}})
+	if len(res.Listings) > 0 {
+		height += t.S(22) + float32(listingsShown)*t.S(21)
+	} else if res.LoadingLive || res.ErrorText != "" {
+		height += t.S(26)
+	}
 
-	drawText(screen, h.theme.FontTitle, truncate(item.DisplayName(), 36), float64(r.X+10), float64(r.Y+6), accent)
+	r := rectF{X: l.X, Y: l.Y, W: w, H: height}
+	accent := t.RarityColor(item.Rarity)
+	drawCard(screen, t, r, accent)
+	h.drags = append(h.drags, dragRegion{ID: l.ID, Rect: rectF{X: r.X, Y: r.Y, W: r.W - t.S(78), H: hdrH}})
+
+	drawText(screen, t.FontTitle, truncate(item.DisplayName(), 34), float64(r.X+t.S(10)), float64(r.Y+t.S(7)), accent)
 	pinLabel := "Pin"
 	if l.Pinned {
 		pinLabel = "Pinned"
 	}
-	drawButton(screen, h.theme, rectF{X: r.X + w - 72, Y: r.Y + 5, W: 44, H: 20}, pinLabel, mx, my, l.Pinned, func() {
+	drawButton(screen, t, rectF{X: r.X + w - t.S(72), Y: r.Y + t.S(6), W: t.S(44), H: hdrH - t.S(12)}, pinLabel, mx, my, l.Pinned, func() {
 		h.togglePin(l.ID)
 	}, &h.hits)
-	drawButton(screen, h.theme, rectF{X: r.X + w - 24, Y: r.Y + 5, W: 18, H: 20}, "x", mx, my, false, func() {
+	drawButton(screen, t, rectF{X: r.X + w - t.S(24), Y: r.Y + t.S(6), W: t.S(18), H: hdrH - t.S(12)}, "x", mx, my, false, func() {
 		h.HideWidget(l.ID)
 	}, &h.hits)
 
-	y := r.Y + 38
+	y := r.Y + hdrH + t.S(7)
 	metaParts := []string{string(item.Rarity), string(item.Class)}
 	if item.ItemLevel > 0 {
 		metaParts = append(metaParts, fmt.Sprintf("iLvl %d", item.ItemLevel))
@@ -118,15 +127,14 @@ func (h *OverlayHost) drawPriceCheck(screen *ebiten.Image, l domain.WidgetLayout
 	if item.Corrupted {
 		metaParts = append(metaParts, "CORRUPTED")
 	}
-	drawText(screen, h.theme.FontSmall, strings.Join(metaParts, "  •  "), float64(r.X+10), float64(y), h.theme.TextMuted)
-	y += 18
+	drawText(screen, t.FontSmall, strings.Join(metaParts, " · "), float64(r.X+t.S(10)), float64(y), t.TextMuted)
+	y += t.S(17)
 
-	// Weapon DPS / Armour / Waystone summary strip.
 	if item.Weapon != nil && item.Weapon.TotalDPS > 0 {
-		dpsLine := fmt.Sprintf("DPS %.0f (p%.0f / e%.0f)  •  APS %.2f  •  Crit %.1f%%",
+		dpsLine := fmt.Sprintf("DPS %.0f (p%.0f / e%.0f) · APS %.2f · Crit %.1f%%",
 			item.Weapon.TotalDPS, item.Weapon.PhysDPS, item.Weapon.ElemDPS, item.Weapon.AttacksPer, item.Weapon.CritChance)
-		drawText(screen, h.theme.FontMono, dpsLine, float64(r.X+10), float64(y), h.theme.AccentCyan)
-		y += 18
+		drawText(screen, t.FontMono, dpsLine, float64(r.X+t.S(10)), float64(y), t.AccentCyan)
+		y += t.S(18)
 	} else if item.Armour != nil && (item.Armour.Armour > 0 || item.Armour.Evasion > 0 || item.Armour.EnergyShield > 0 || item.Armour.Spirit > 0) {
 		var parts []string
 		if item.Armour.Armour > 0 {
@@ -141,28 +149,29 @@ func (h *OverlayHost) drawPriceCheck(screen *ebiten.Image, l domain.WidgetLayout
 		if item.Armour.Spirit > 0 {
 			parts = append(parts, fmt.Sprintf("Spirit %d", item.Armour.Spirit))
 		}
-		drawText(screen, h.theme.FontMono, strings.Join(parts, "  •  "), float64(r.X+10), float64(y), h.theme.AccentCyan)
-		y += 18
+		drawText(screen, t.FontMono, strings.Join(parts, " · "), float64(r.X+t.S(10)), float64(y), t.AccentCyan)
+		y += t.S(18)
 	} else if item.Waystone != nil && item.Waystone.Tier > 0 {
-		ws := fmt.Sprintf("T%d Waystone  •  Drop +%d%%  •  Rarity +%d%%  •  Pack +%d%%",
+		ws := fmt.Sprintf("T%d · Drop +%d%% · Rarity +%d%% · Pack +%d%%",
 			item.Waystone.Tier, item.Waystone.DropChancePct, item.Waystone.ItemRarityPct, item.Waystone.PackSizePct)
-		drawText(screen, h.theme.FontMono, ws, float64(r.X+10), float64(y), h.theme.AccentGold)
-		y += 18
+		drawText(screen, t.FontMono, ws, float64(r.X+t.S(10)), float64(y), t.AccentGold)
+		y += t.S(18)
 	}
 
-	// Valuation banner + Sparkline.
-	vector.FillRect(screen, r.X+8, y, w-16, 46, h.theme.BgRowAlt, false)
-	vector.StrokeRect(screen, r.X+8, y, w-16, 46, 1, h.theme.BorderDim, false)
+	// Clean Codex summary box.
+	boxH := t.S(46)
+	vector.FillRect(screen, r.X+t.S(8), y, w-t.S(16), boxH, t.BgRowAlt, false)
+	vector.StrokeRect(screen, r.X+t.S(8), y, w-t.S(16), boxH, 1, t.BorderDim, false)
 	if res.Stats != nil {
 		headline := valuation.FormatPrice(res.Stats.Median, res.Stats.Currency)
-		drawText(screen, h.theme.FontTitle, headline, float64(r.X+16), float64(y+6), h.theme.AccentGold)
-		rng := fmt.Sprintf("p25 %s  •  p75 %s  •  n=%d (%s)",
+		drawText(screen, t.FontTitle, headline, float64(r.X+t.S(16)), float64(y+t.S(6)), t.AccentGold)
+		rng := fmt.Sprintf("p25 %s · p75 %s · n=%d (%s)",
 			valuation.FormatPrice(res.Stats.P25, res.Stats.Currency),
 			valuation.FormatPrice(res.Stats.P75, res.Stats.Currency),
 			res.Stats.Count, res.Stats.Confidence)
-		drawText(screen, h.theme.FontSmall, rng, float64(r.X+16), float64(y+27), h.theme.TextMuted)
+		drawText(screen, t.FontSmall, rng, float64(r.X+t.S(16)), float64(y+t.S(27)), t.TextMuted)
 		if res.Stats.PriceFixAlert {
-			drawText(screen, h.theme.FontSmall, "PRICE-FIX?", float64(r.X+w-92), float64(y+6), h.theme.TextDanger)
+			drawText(screen, t.FontSmall, "PRICE-FIX?", float64(r.X+w-t.S(86)), float64(y+t.S(7)), t.TextDanger)
 		}
 	} else if res.LocalMatch != nil {
 		lm := res.LocalMatch
@@ -172,31 +181,34 @@ func (h *OverlayHost) drawPriceCheck(screen *ebiten.Image, l domain.WidgetLayout
 			unit = "div"
 			val = lm.DivineValue
 		}
-		drawText(screen, h.theme.FontTitle, valuation.FormatPrice(val, unit), float64(r.X+16), float64(y+6), h.theme.AccentGold)
-		deltaCol := h.theme.TextSuccess
+		drawText(screen, t.FontTitle, valuation.FormatPrice(val, unit), float64(r.X+t.S(16)), float64(y+t.S(6)), t.AccentGold)
+		deltaCol := t.TextSuccess
 		if lm.Change24h < 0 {
-			deltaCol = h.theme.TextDanger
+			deltaCol = t.TextDanger
 		}
-		drawText(screen, h.theme.FontSmall, fmt.Sprintf("%s cache  •  %.1f%% 24h", lm.Source, lm.Change24h), float64(r.X+16), float64(y+27), deltaCol)
-		drawSparkline(screen, lm.Sparkline, rectF{X: r.X + w - 122, Y: y + 8, W: 102, H: 30}, deltaCol)
+		drawText(screen, t.FontSmall, fmt.Sprintf("%s · %.1f%% 24h", lm.Source, lm.Change24h), float64(r.X+t.S(16)), float64(y+t.S(27)), deltaCol)
+		drawSparkline(screen, lm.Sparkline, rectF{X: r.X + w - t.S(118), Y: y + t.S(8), W: t.S(98), H: boxH - t.S(16)}, deltaCol)
+	} else if res.LoadingLive {
+		drawText(screen, t.FontBody, "Searching trade2…", float64(r.X+t.S(16)), float64(y+t.S(14)), t.TextMuted)
 	} else {
-		drawText(screen, h.theme.FontBody, "Select mods & click Live Search", float64(r.X+16), float64(y+14), h.theme.TextMuted)
+		drawText(screen, t.FontBody, "Toggle mods & click Search", float64(r.X+t.S(16)), float64(y+t.S(14)), t.TextMuted)
 	}
-	y += 54
+	y += boxH + t.S(8)
 
-	// Interactive modifier checkboxes + tier badges + roll bars.
+	// Interactive modifier checkboxes.
 	for i := range modsShown {
 		m := item.Mods[i]
-		rowR := rectF{X: r.X + 8, Y: y, W: w - 16, H: 22}
+		rowR := rectF{X: r.X + t.S(8), Y: y, W: w - t.S(16), H: rowH - 2}
 		if i%2 == 1 {
-			vector.FillRect(screen, rowR.X, rowR.Y, rowR.W, rowR.H, h.theme.BgRow, false)
+			vector.FillRect(screen, rowR.X, rowR.Y, rowR.W, rowR.H, t.BgRow, false)
 		}
-		chkLabel := "[ ]"
-		if h.isModSelected(i, m.Selected) {
-			chkLabel = "[x]"
+		sel := h.isModSelected(i, m.Selected)
+		chkLabel := " "
+		if sel {
+			chkLabel = "x"
 		}
 		idx := i
-		drawButton(screen, h.theme, rectF{X: rowR.X + 2, Y: rowR.Y + 2, W: 24, H: 18}, chkLabel, mx, my, h.isModSelected(i, m.Selected), func() {
+		drawButton(screen, t, rectF{X: rowR.X + 2, Y: rowR.Y + 2, W: t.S(20), H: rowR.H - 4}, chkLabel, mx, my, sel, func() {
 			h.toggleMod(idx, m.Selected)
 		}, &h.hits)
 
@@ -211,31 +223,34 @@ func (h *OverlayHost) drawPriceCheck(screen *ebiten.Image, l domain.WidgetLayout
 			}
 			tag = fmt.Sprintf("%s%d ", prefix, m.Tier)
 		}
-		txtCol := h.theme.TextPrimary
-		if m.Tier == 1 {
-			txtCol = h.theme.AccentGold
+		txtCol := t.TextPrimary
+		if m.StatID == "" {
+			txtCol = t.TextMuted
+		} else if m.Tier == 1 {
+			txtCol = t.AccentGold
 		}
-		drawText(screen, h.theme.FontSmall, truncate(tag+m.RawText, 50), float64(rowR.X+30), float64(rowR.Y+5), txtCol)
+		drawText(screen, t.FontSmall, truncate(tag+m.RawText, 48), float64(rowR.X+t.S(28)), float64(rowR.Y+t.S(4)), txtCol)
 		if m.HasRange {
-			barCol := h.theme.AccentCyan
+			barCol := t.AccentCyan
 			if m.RollPercent >= 90 {
-				barCol = h.theme.AccentGold
+				barCol = t.AccentGold
 			}
-			drawProgressBar(screen, rectF{X: rowR.X + rowR.W - 46, Y: rowR.Y + 8, W: 42, H: 6}, m.RollPercent, h.theme.BgHeader, barCol)
+			drawProgressBar(screen, rectF{X: rowR.X + rowR.W - t.S(44), Y: rowR.Y + rowR.H/2 - 3, W: t.S(40), H: 5}, m.RollPercent, t.BgHeader, barCol)
 		}
-		y += 24
+		y += rowH
 	}
 
-	// Status & Action button strip.
-	y += 4
-	status := h.statusOpt
-	if status == "" {
-		status = snap.StatusOption
-	}
-	drawButton(screen, h.theme, rectF{X: r.X + 8, Y: y, W: 76, H: 24}, status, mx, my, true, func() {
+	// Single clean action row.
+	y += t.S(5)
+	btnH := t.S(24)
+	status := h.effectiveStatus(snap)
+	gap := t.S(6)
+	x := r.X + t.S(8)
+	drawButton(screen, t, rectF{X: x, Y: y, W: t.S(76), H: btnH}, status, mx, my, true, func() {
 		h.cycleStatus()
 	}, &h.hits)
-	drawButton(screen, h.theme, rectF{X: r.X + 90, Y: y, W: 96, H: 24}, "Live Search", mx, my, false, func() {
+	x += t.S(76) + gap
+	drawButton(screen, t, rectF{X: x, Y: y, W: t.S(86), H: btnH}, "Search", mx, my, false, func() {
 		if h.cb.OnRunLiveSearch != nil {
 			cloned := item
 			cloned.Mods = append([]domain.ItemMod(nil), item.Mods...)
@@ -250,86 +265,92 @@ func (h *OverlayHost) drawPriceCheck(screen *ebiten.Image, l domain.WidgetLayout
 			})
 		}
 	}, &h.hits)
-	drawButton(screen, h.theme, rectF{X: r.X + 192, Y: y, W: 74, H: 24}, "Trade Web", mx, my, false, func() {
+	x += t.S(86) + gap
+	drawButton(screen, t, rectF{X: x, Y: y, W: t.S(66), H: btnH}, "Trade", mx, my, false, func() {
 		if res.SearchURL != "" && h.cb.OnOpenURL != nil {
 			h.cb.OnOpenURL(res.SearchURL)
 		}
 	}, &h.hits)
-	drawButton(screen, h.theme, rectF{X: r.X + 272, Y: y, W: 64, H: 24}, "PoE2DB", mx, my, false, func() {
+	x += t.S(66) + gap
+	drawButton(screen, t, rectF{X: x, Y: y, W: t.S(68), H: btnH}, "PoE2DB", mx, my, false, func() {
 		if res.WikiURL != "" && h.cb.OnOpenURL != nil {
 			h.cb.OnOpenURL(res.WikiURL)
 		}
 	}, &h.hits)
-	drawButton(screen, h.theme, rectF{X: r.X + 342, Y: y, W: 88, H: 24}, "Copy Name", mx, my, false, func() {
+	x += t.S(68) + gap
+	drawButton(screen, t, rectF{X: x, Y: y, W: r.X + w - t.S(8) - x, H: btnH}, "Copy", mx, my, false, func() {
 		if h.cb.OnCopyText != nil {
 			h.cb.OnCopyText(item.LookupKey())
 		}
 	}, &h.hits)
-	y += 30
+	y += btnH + t.S(6)
 
 	// Live listing rows.
 	if res.LoadingLive {
-		drawText(screen, h.theme.FontSmall, "Querying api/trade2 (rate-limit safe)...", float64(r.X+12), float64(y+4), h.theme.AccentCyan)
+		drawText(screen, t.FontSmall, "Querying api/trade2 (rate-limit safe)…", float64(r.X+t.S(10)), float64(y+t.S(3)), t.AccentCyan)
 	} else if res.ErrorText != "" {
-		drawText(screen, h.theme.FontSmall, truncate(res.ErrorText, 58), float64(r.X+12), float64(y+4), h.theme.TextDanger)
+		drawText(screen, t.FontSmall, truncate(res.ErrorText, 58), float64(r.X+t.S(10)), float64(y+t.S(3)), t.TextDanger)
 	} else if listingsShown > 0 {
-		drawText(screen, h.theme.FontSmall, fmt.Sprintf("Top %d of %d listings:", listingsShown, res.TotalFound), float64(r.X+12), float64(y+2), h.theme.TextMuted)
-		y += 18
+		drawText(screen, t.FontSmall, fmt.Sprintf("Top %d of %d listings", listingsShown, res.TotalFound), float64(r.X+t.S(10)), float64(y+2), t.TextMuted)
+		y += t.S(17)
+		lH := t.S(21)
 		for i := range listingsShown {
 			lst := res.Listings[i]
-			rowR := rectF{X: r.X + 8, Y: y, W: w - 16, H: 20}
+			rowR := rectF{X: r.X + t.S(8), Y: y, W: w - t.S(16), H: lH - 2}
 			if i%2 == 0 {
-				vector.FillRect(screen, rowR.X, rowR.Y, rowR.W, rowR.H, h.theme.BgRow, false)
+				vector.FillRect(screen, rowR.X, rowR.Y, rowR.W, rowR.H, t.BgRow, false)
 			}
-			stCol := h.theme.TextSuccess
+			stCol := t.TextSuccess
 			if lst.Status == "securable" {
-				stCol = h.theme.AccentGold
+				stCol = t.AccentGold
 			} else if lst.Status != "online" {
-				stCol = h.theme.TextMuted
+				stCol = t.TextMuted
 			}
-			drawText(screen, h.theme.FontMono, valuation.FormatPrice(lst.Price.Value, lst.Price.Currency), float64(rowR.X+6), float64(rowR.Y+4), h.theme.AccentGold)
-			drawText(screen, h.theme.FontSmall, lst.Status, float64(rowR.X+98), float64(rowR.Y+4), stCol)
-			drawText(screen, h.theme.FontSmall, truncate(lst.AccountName, 18), float64(rowR.X+166), float64(rowR.Y+4), h.theme.TextPrimary)
-			drawText(screen, h.theme.FontSmall, shortAge(lst.IndexedAt), float64(rowR.X+w-102), float64(rowR.Y+4), h.theme.TextMuted)
+			drawText(screen, t.FontMono, valuation.FormatPrice(lst.Price.Value, lst.Price.Currency), float64(rowR.X+t.S(6)), float64(rowR.Y+t.S(3)), t.AccentGold)
+			drawText(screen, t.FontSmall, lst.Status, float64(rowR.X+t.S(96)), float64(rowR.Y+t.S(3)), stCol)
+			drawText(screen, t.FontSmall, truncate(lst.AccountName, 16), float64(rowR.X+t.S(164)), float64(rowR.Y+t.S(3)), t.TextPrimary)
+			drawText(screen, t.FontSmall, shortAge(lst.IndexedAt), float64(rowR.X+rowR.W-t.S(86)), float64(rowR.Y+t.S(3)), t.TextMuted)
 			if lst.WhisperText != "" {
 				wh := lst.WhisperText
-				drawButton(screen, h.theme, rectF{X: rowR.X + w - 62, Y: rowR.Y + 2, W: 44, H: 16}, "Copy", mx, my, false, func() {
+				drawButton(screen, t, rectF{X: rowR.X + rowR.W - t.S(46), Y: rowR.Y + 1, W: t.S(44), H: rowR.H - 2}, "Copy", mx, my, false, func() {
 					if h.cb.OnCopyText != nil {
 						h.cb.OnCopyText(wh)
 					}
 				}, &h.hits)
 			}
-			y += 22
+			y += lH
 		}
 	}
 	return r
 }
 
 func (h *OverlayHost) drawMapCheck(screen *ebiten.Image, l domain.WidgetLayout, snap domain.OverlaySnapshot, mx, my float32) rectF {
+	t := h.theme
 	rep := snap.MapReport
-	const w float32 = 340
+	w := t.S(340)
+	hdrH := t.S(32)
 	modsN := min(len(rep.Mods), 8)
-	r := rectF{X: l.X, Y: l.Y, W: w, H: float32(94 + modsN*20)}
-	accent := h.theme.ToneColor(string(rep.Overall))
-	drawCard(screen, h.theme, r, accent)
-	h.drags = append(h.drags, dragRegion{ID: l.ID, Rect: rectF{X: r.X, Y: r.Y, W: r.W - 30, H: 30}})
+	r := rectF{X: l.X, Y: l.Y, W: w, H: hdrH + t.S(62) + float32(modsN)*t.S(20)}
+	accent := t.ToneColor(string(rep.Overall))
+	drawCard(screen, t, r, accent)
+	h.drags = append(h.drags, dragRegion{ID: l.ID, Rect: rectF{X: r.X, Y: r.Y, W: r.W - t.S(30), H: hdrH}})
 
-	drawText(screen, h.theme.FontTitle, fmt.Sprintf("Waystone T%d Check (%s)", rep.Tier, strings.ToUpper(string(rep.Overall))), float64(r.X+10), float64(r.Y+6), accent)
-	drawButton(screen, h.theme, rectF{X: r.X + w - 24, Y: r.Y + 5, W: 18, H: 20}, "x", mx, my, false, func() {
+	drawText(screen, t.FontTitle, fmt.Sprintf("Waystone T%d · %s", rep.Tier, strings.ToUpper(string(rep.Overall))), float64(r.X+t.S(10)), float64(r.Y+t.S(7)), accent)
+	drawButton(screen, t, rectF{X: r.X + w - t.S(24), Y: r.Y + t.S(6), W: t.S(18), H: hdrH - t.S(12)}, "x", mx, my, false, func() {
 		h.HideWidget(l.ID)
 	}, &h.hits)
 
-	stats := fmt.Sprintf("Drop +%d%% • Rarity +%d%% • Pack +%d%% • D:%d W:%d",
+	stats := fmt.Sprintf("Drop +%d%% · Rarity +%d%% · Pack +%d%% · D:%d W:%d",
 		rep.DropChance, rep.Rarity, rep.PackSize, rep.DangerCount, rep.WarnCount)
-	drawText(screen, h.theme.FontSmall, stats, float64(r.X+10), float64(r.Y+36), h.theme.TextMuted)
-	y := r.Y + 56
+	drawText(screen, t.FontSmall, stats, float64(r.X+t.S(10)), float64(r.Y+hdrH+t.S(6)), t.TextMuted)
+	y := r.Y + hdrH + t.S(26)
 	for i := range modsN {
 		m := rep.Mods[i]
-		drawText(screen, h.theme.FontSmall, truncate(m.Text, 44), float64(r.X+10), float64(y), h.theme.ToneColor(string(m.Severity)))
-		y += 20
+		drawText(screen, t.FontSmall, truncate(m.Text, 44), float64(r.X+t.S(10)), float64(y), t.ToneColor(string(m.Severity)))
+		y += t.S(20)
 	}
 	regex := rep.StashRegex
-	drawButton(screen, h.theme, rectF{X: r.X + 10, Y: r.Y + r.H - 28, W: w - 20, H: 22}, "Copy Anti-Hazard Stash Regex", mx, my, false, func() {
+	drawButton(screen, t, rectF{X: r.X + t.S(10), Y: r.Y + r.H - t.S(28), W: w - t.S(20), H: t.S(22)}, "Copy Safe Stash Regex", mx, my, false, func() {
 		if h.cb.OnCopyText != nil {
 			h.cb.OnCopyText(regex)
 		}
@@ -338,101 +359,105 @@ func (h *OverlayHost) drawMapCheck(screen *ebiten.Image, l domain.WidgetLayout, 
 }
 
 func (h *OverlayHost) drawTradeWhispers(screen *ebiten.Image, l domain.WidgetLayout, snap domain.OverlaySnapshot, mx, my float32) rectF {
-	const w float32 = 340
-	n := min(len(snap.Whispers), 5)
-	if n == 0 {
-		n = 1
-	}
-	r := rectF{X: l.X, Y: l.Y, W: w, H: float32(38 + n*44)}
-	drawCard(screen, h.theme, r, h.theme.AccentGold)
-	h.drags = append(h.drags, dragRegion{ID: l.ID, Rect: rectF{X: r.X, Y: r.Y, W: r.W - 30, H: 30}})
-	drawText(screen, h.theme.FontTitle, "Trade Whispers", float64(r.X+10), float64(r.Y+6), h.theme.AccentGold)
-	drawButton(screen, h.theme, rectF{X: r.X + w - 24, Y: r.Y + 5, W: 18, H: 20}, "x", mx, my, false, func() {
+	t := h.theme
+	w := t.S(340)
+	hdrH := t.S(32)
+	n := max(1, min(len(snap.Whispers), 5))
+	r := rectF{X: l.X, Y: l.Y, W: w, H: hdrH + t.S(10) + float32(n)*t.S(44)}
+	drawCard(screen, t, r, t.AccentGold)
+	h.drags = append(h.drags, dragRegion{ID: l.ID, Rect: rectF{X: r.X, Y: r.Y, W: r.W - t.S(30), H: hdrH}})
+	drawText(screen, t.FontTitle, "Trade Whispers", float64(r.X+t.S(10)), float64(r.Y+t.S(7)), t.TextPrimary)
+	drawButton(screen, t, rectF{X: r.X + w - t.S(24), Y: r.Y + t.S(6), W: t.S(18), H: hdrH - t.S(12)}, "x", mx, my, false, func() {
 		h.HideWidget(l.ID)
 	}, &h.hits)
 
-	y := r.Y + 36
+	y := r.Y + hdrH + t.S(6)
 	if len(snap.Whispers) == 0 {
-		drawText(screen, h.theme.FontSmall, "Listening to Client.txt for trade whispers...", float64(r.X+10), float64(y+10), h.theme.TextMuted)
+		drawText(screen, t.FontSmall, "Listening to Client.txt…", float64(r.X+t.S(10)), float64(y+t.S(10)), t.TextMuted)
 		return r
 	}
 	for i := range min(len(snap.Whispers), 5) {
 		wh := snap.Whispers[i]
-		vector.FillRect(screen, r.X+8, y, w-16, 40, h.theme.BgRow, false)
-		drawText(screen, h.theme.FontSmall, truncate(wh.PlayerName+" • "+wh.PriceText, 30), float64(r.X+14), float64(y+4), h.theme.AccentGold)
-		drawText(screen, h.theme.FontSmall, truncate(wh.ItemName, 26), float64(r.X+14), float64(y+21), h.theme.TextPrimary)
+		vector.FillRect(screen, r.X+t.S(8), y, w-t.S(16), t.S(39), t.BgRow, false)
+		drawText(screen, t.FontSmall, truncate(wh.PlayerName+" · "+wh.PriceText, 30), float64(r.X+t.S(14)), float64(y+t.S(4)), t.AccentGold)
+		drawText(screen, t.FontSmall, truncate(wh.ItemName, 26), float64(r.X+t.S(14)), float64(y+t.S(20)), t.TextPrimary)
 		player := wh.PlayerName
-		drawButton(screen, h.theme, rectF{X: r.X + w - 108, Y: y + 10, W: 46, H: 20}, "Inv", mx, my, false, func() {
+		drawButton(screen, t, rectF{X: r.X + w - t.S(106), Y: y + t.S(9), W: t.S(44), H: t.S(21)}, "Inv", mx, my, false, func() {
 			if h.cb.OnExecuteChatCommand != nil {
 				h.cb.OnExecuteChatCommand(domain.ChatCommand{Label: "Invite", Command: "/invite " + player})
 			}
 		}, &h.hits)
-		drawButton(screen, h.theme, rectF{X: r.X + w - 58, Y: y + 10, W: 46, H: 20}, "TY", mx, my, false, func() {
+		drawButton(screen, t, rectF{X: r.X + w - t.S(56), Y: y + t.S(9), W: t.S(44), H: t.S(21)}, "TY", mx, my, false, func() {
 			if h.cb.OnExecuteChatCommand != nil {
 				h.cb.OnExecuteChatCommand(domain.ChatCommand{Label: "TY", Command: "@" + player + " ty, gl!"})
 			}
 		}, &h.hits)
-		y += 44
+		y += t.S(44)
 	}
 	return r
 }
 
 func (h *OverlayHost) drawLiveFeed(screen *ebiten.Image, l domain.WidgetLayout, snap domain.OverlaySnapshot, mx, my float32) rectF {
-	const w float32 = 340
+	t := h.theme
+	w := t.S(330)
+	hdrH := t.S(32)
 	n := max(1, min(len(snap.LiveMatches), 5))
-	r := rectF{X: l.X, Y: l.Y, W: w, H: float32(38 + n*28)}
-	drawCard(screen, h.theme, r, h.theme.AccentCyan)
-	h.drags = append(h.drags, dragRegion{ID: l.ID, Rect: rectF{X: r.X, Y: r.Y, W: r.W - 30, H: 30}})
-	drawText(screen, h.theme.FontTitle, "Live Search Feed", float64(r.X+10), float64(r.Y+6), h.theme.AccentCyan)
-	drawButton(screen, h.theme, rectF{X: r.X + w - 24, Y: r.Y + 5, W: 18, H: 20}, "x", mx, my, false, func() {
+	r := rectF{X: l.X, Y: l.Y, W: w, H: hdrH + t.S(8) + float32(n)*t.S(26)}
+	drawCard(screen, t, r, t.AccentCyan)
+	h.drags = append(h.drags, dragRegion{ID: l.ID, Rect: rectF{X: r.X, Y: r.Y, W: r.W - t.S(30), H: hdrH}})
+	drawText(screen, t.FontTitle, "Live Search Feed", float64(r.X+t.S(10)), float64(r.Y+t.S(7)), t.TextPrimary)
+	drawButton(screen, t, rectF{X: r.X + w - t.S(24), Y: r.Y + t.S(6), W: t.S(18), H: hdrH - t.S(12)}, "x", mx, my, false, func() {
 		h.HideWidget(l.ID)
 	}, &h.hits)
-	y := r.Y + 36
+	y := r.Y + hdrH + t.S(6)
 	if len(snap.LiveMatches) == 0 {
-		drawText(screen, h.theme.FontSmall, "No active WebSocket matches yet.", float64(r.X+10), float64(y+4), h.theme.TextMuted)
+		drawText(screen, t.FontSmall, "No active WebSocket matches.", float64(r.X+t.S(10)), float64(y+t.S(4)), t.TextMuted)
 		return r
 	}
 	for i := range min(len(snap.LiveMatches), 5) {
 		m := snap.LiveMatches[i]
-		txt := fmt.Sprintf("%s • %s", valuation.FormatPrice(m.Listing.Price.Value, m.Listing.Price.Currency), truncate(m.Listing.ItemName, 22))
-		drawText(screen, h.theme.FontSmall, txt, float64(r.X+10), float64(y+6), h.theme.TextPrimary)
+		txt := fmt.Sprintf("%s · %s", valuation.FormatPrice(m.Listing.Price.Value, m.Listing.Price.Currency), truncate(m.Listing.ItemName, 22))
+		drawText(screen, t.FontSmall, txt, float64(r.X+t.S(10)), float64(y+t.S(5)), t.TextPrimary)
 		if m.Listing.WhisperText != "" {
 			wt := m.Listing.WhisperText
-			drawButton(screen, h.theme, rectF{X: r.X + w - 58, Y: y + 2, W: 48, H: 18}, "Copy", mx, my, false, func() {
+			drawButton(screen, t, rectF{X: r.X + w - t.S(56), Y: y + 2, W: t.S(46), H: t.S(19)}, "Copy", mx, my, false, func() {
 				if h.cb.OnCopyText != nil {
 					h.cb.OnCopyText(wt)
 				}
 			}, &h.hits)
 		}
-		y += 28
+		y += t.S(26)
 	}
 	return r
 }
 
 func (h *OverlayHost) drawStopwatch(screen *ebiten.Image, l domain.WidgetLayout, snap domain.OverlaySnapshot, mx, my float32) rectF {
-	r := rectF{X: l.X, Y: l.Y, W: 260, H: 84}
-	drawCard(screen, h.theme, r, h.theme.AccentGold)
-	h.drags = append(h.drags, dragRegion{ID: l.ID, Rect: rectF{X: r.X, Y: r.Y, W: r.W - 30, H: 30}})
-	drawText(screen, h.theme.FontTitle, "Zone & Stopwatch", float64(r.X+10), float64(r.Y+6), h.theme.AccentGold)
-	drawButton(screen, h.theme, rectF{X: r.X + r.W - 24, Y: r.Y + 5, W: 18, H: 20}, "x", mx, my, false, func() {
+	t := h.theme
+	w := t.S(256)
+	hdrH := t.S(32)
+	r := rectF{X: l.X, Y: l.Y, W: w, H: hdrH + t.S(54)}
+	drawCard(screen, t, r, t.AccentGold)
+	h.drags = append(h.drags, dragRegion{ID: l.ID, Rect: rectF{X: r.X, Y: r.Y, W: r.W - t.S(30), H: hdrH}})
+	drawText(screen, t.FontTitle, "Zone Timer", float64(r.X+t.S(10)), float64(r.Y+t.S(7)), t.TextPrimary)
+	drawButton(screen, t, rectF{X: r.X + w - t.S(24), Y: r.Y + t.S(6), W: t.S(18), H: hdrH - t.S(12)}, "x", mx, my, false, func() {
 		h.HideWidget(l.ID)
 	}, &h.hits)
 
 	zone := snap.CurrentZone
 	if zone == "" {
-		zone = "Waiting for zone..."
+		zone = "Waiting for zone…"
 	}
 	elapsed := h.watchElapsed
 	if h.watchRunning {
 		elapsed += time.Since(h.watchStarted)
 	}
-	drawText(screen, h.theme.FontSmall, truncate(zone, 28), float64(r.X+10), float64(r.Y+36), h.theme.TextPrimary)
-	drawText(screen, h.theme.FontMono, formatDuration(elapsed), float64(r.X+10), float64(r.Y+55), h.theme.AccentCyan)
+	drawText(screen, t.FontSmall, truncate(zone, 28), float64(r.X+t.S(10)), float64(r.Y+hdrH+t.S(6)), t.TextMuted)
+	drawText(screen, t.FontMono, formatDuration(elapsed), float64(r.X+t.S(10)), float64(r.Y+hdrH+t.S(26)), t.TextPrimary)
 	label := "Start"
 	if h.watchRunning {
 		label = "Pause"
 	}
-	drawButton(screen, h.theme, rectF{X: r.X + 124, Y: r.Y + 52, W: 58, H: 22}, label, mx, my, h.watchRunning, func() {
+	drawButton(screen, t, rectF{X: r.X + t.S(120), Y: r.Y + hdrH + t.S(22), W: t.S(58), H: t.S(22)}, label, mx, my, h.watchRunning, func() {
 		if h.watchRunning {
 			h.watchElapsed += time.Since(h.watchStarted)
 			h.watchRunning = false
@@ -441,7 +466,7 @@ func (h *OverlayHost) drawStopwatch(screen *ebiten.Image, l domain.WidgetLayout,
 			h.watchRunning = true
 		}
 	}, &h.hits)
-	drawButton(screen, h.theme, rectF{X: r.X + 188, Y: r.Y + 52, W: 58, H: 22}, "Reset", mx, my, false, func() {
+	drawButton(screen, t, rectF{X: r.X + t.S(184), Y: r.Y + hdrH + t.S(22), W: t.S(58), H: t.S(22)}, "Reset", mx, my, false, func() {
 		h.watchRunning = false
 		h.watchElapsed = 0
 	}, &h.hits)
@@ -449,12 +474,14 @@ func (h *OverlayHost) drawStopwatch(screen *ebiten.Image, l domain.WidgetLayout,
 }
 
 func (h *OverlayHost) drawStashRegex(screen *ebiten.Image, l domain.WidgetLayout, _ domain.OverlaySnapshot, mx, my float32) rectF {
-	const w float32 = 320
-	r := rectF{X: l.X, Y: l.Y, W: w, H: 112}
-	drawCard(screen, h.theme, r, h.theme.AccentGold)
-	h.drags = append(h.drags, dragRegion{ID: l.ID, Rect: rectF{X: r.X, Y: r.Y, W: r.W - 30, H: 30}})
-	drawText(screen, h.theme.FontTitle, "Stash Regex Builder", float64(r.X+10), float64(r.Y+6), h.theme.AccentGold)
-	drawButton(screen, h.theme, rectF{X: r.X + w - 24, Y: r.Y + 5, W: 18, H: 20}, "x", mx, my, false, func() {
+	t := h.theme
+	w := t.S(300)
+	hdrH := t.S(32)
+	r := rectF{X: l.X, Y: l.Y, W: w, H: hdrH + t.S(82)}
+	drawCard(screen, t, r, t.AccentGold)
+	h.drags = append(h.drags, dragRegion{ID: l.ID, Rect: rectF{X: r.X, Y: r.Y, W: r.W - t.S(30), H: hdrH}})
+	drawText(screen, t.FontTitle, "Stash Regex", float64(r.X+t.S(10)), float64(r.Y+t.S(7)), t.TextPrimary)
+	drawButton(screen, t, rectF{X: r.X + w - t.S(24), Y: r.Y + t.S(6), W: t.S(18), H: hdrH - t.S(12)}, "x", mx, my, false, func() {
 		h.HideWidget(l.ID)
 	}, &h.hits)
 
@@ -463,180 +490,341 @@ func (h *OverlayHost) drawStashRegex(screen *ebiten.Image, l domain.WidgetLayout
 		regex string
 	}{
 		{"Safe Waystones", mapcheck.BuildStashRegex(mapcheck.DefaultDangerMods[:6], nil, 0, 0)},
-		{"High Rarity+Quant", mapcheck.BuildStashRegex(nil, []string{"rarity", "pack size"}, 0, 60)},
-		{"Unique/Currency", `"currency|unique"`},
+		{"High Rarity+Pack", mapcheck.BuildStashRegex(nil, []string{"rarity", "pack size"}, 0, 60)},
+		{"Currency / Unique", `"currency|unique"`},
 	}
-	y := r.Y + 38
+	y := r.Y + hdrH + t.S(8)
 	for _, p := range presets {
 		rx := p.regex
-		drawButton(screen, h.theme, rectF{X: r.X + 10, Y: y, W: w - 20, H: 20}, "Copy: "+p.label, mx, my, false, func() {
+		drawButton(screen, t, rectF{X: r.X + t.S(10), Y: y, W: w - t.S(20), H: t.S(21)}, "Copy: "+p.label, mx, my, false, func() {
 			if h.cb.OnCopyText != nil {
 				h.cb.OnCopyText(rx)
 			}
 		}, &h.hits)
-		y += 23
+		y += t.S(24)
 	}
 	return r
 }
 
 func (h *OverlayHost) drawChatCommands(screen *ebiten.Image, l domain.WidgetLayout, snap domain.OverlaySnapshot, mx, my float32) rectF {
-	const w float32 = 240
+	t := h.theme
+	w := t.S(240)
+	hdrH := t.S(32)
 	cmds := snap.ChatCommands
-	r := rectF{X: l.X, Y: l.Y, W: w, H: float32(42 + len(cmds)*26)}
-	drawCard(screen, h.theme, r, h.theme.AccentGold)
-	h.drags = append(h.drags, dragRegion{ID: l.ID, Rect: rectF{X: r.X, Y: r.Y, W: r.W - 30, H: 30}})
-	drawText(screen, h.theme.FontTitle, "Chat Commands (1:1)", float64(r.X+10), float64(r.Y+6), h.theme.AccentGold)
-	drawButton(screen, h.theme, rectF{X: r.X + w - 24, Y: r.Y + 5, W: 18, H: 20}, "x", mx, my, false, func() {
+	r := rectF{X: l.X, Y: l.Y, W: w, H: hdrH + t.S(12) + float32(len(cmds))*t.S(26)}
+	drawCard(screen, t, r, t.AccentGold)
+	h.drags = append(h.drags, dragRegion{ID: l.ID, Rect: rectF{X: r.X, Y: r.Y, W: r.W - t.S(30), H: hdrH}})
+	drawText(screen, t.FontTitle, "Chat Commands", float64(r.X+t.S(10)), float64(r.Y+t.S(7)), t.TextPrimary)
+	drawButton(screen, t, rectF{X: r.X + w - t.S(24), Y: r.Y + t.S(6), W: t.S(18), H: hdrH - t.S(12)}, "x", mx, my, false, func() {
 		h.HideWidget(l.ID)
 	}, &h.hits)
-	y := r.Y + 36
+	y := r.Y + hdrH + t.S(8)
 	for _, cmd := range cmds {
 		c := cmd
 		lbl := c.Label
 		if c.Hotkey != "" {
 			lbl += " [" + c.Hotkey + "]"
 		}
-		drawButton(screen, h.theme, rectF{X: r.X + 10, Y: y, W: w - 20, H: 22}, lbl, mx, my, false, func() {
+		drawButton(screen, t, rectF{X: r.X + t.S(10), Y: y, W: w - t.S(20), H: t.S(22)}, lbl, mx, my, false, func() {
 			if h.cb.OnExecuteChatCommand != nil {
 				h.cb.OnExecuteChatCommand(c)
 			}
 		}, &h.hits)
-		y += 26
+		y += t.S(26)
 	}
 	return r
 }
 
 func (h *OverlayHost) drawCheatSheet(screen *ebiten.Image, l domain.WidgetLayout, snap domain.OverlaySnapshot, mx, my float32) rectF {
-	const w float32 = 380
+	t := h.theme
+	w := t.S(380)
+	hdrH := t.S(32)
 	if len(snap.CheatSheets) == 0 {
 		return rectF{}
 	}
 	idx := h.sheetIdx % len(snap.CheatSheets)
 	sheet := snap.CheatSheets[idx]
-	r := rectF{X: l.X, Y: l.Y, W: w, H: float32(66 + len(sheet.Rows)*22)}
-	drawCard(screen, h.theme, r, h.theme.AccentGold)
-	h.drags = append(h.drags, dragRegion{ID: l.ID, Rect: rectF{X: r.X, Y: r.Y, W: r.W - 30, H: 30}})
-	drawText(screen, h.theme.FontTitle, sheet.Title, float64(r.X+10), float64(r.Y+6), h.theme.AccentGold)
-	drawButton(screen, h.theme, rectF{X: r.X + w - 24, Y: r.Y + 5, W: 18, H: 20}, "x", mx, my, false, func() {
+	r := rectF{X: l.X, Y: l.Y, W: w, H: hdrH + t.S(36) + float32(len(sheet.Rows))*t.S(22)}
+	drawCard(screen, t, r, t.AccentGold)
+	h.drags = append(h.drags, dragRegion{ID: l.ID, Rect: rectF{X: r.X, Y: r.Y, W: r.W - t.S(30), H: hdrH}})
+	drawText(screen, t.FontTitle, sheet.Title, float64(r.X+t.S(10)), float64(r.Y+t.S(7)), t.TextPrimary)
+	drawButton(screen, t, rectF{X: r.X + w - t.S(24), Y: r.Y + t.S(6), W: t.S(18), H: hdrH - t.S(12)}, "x", mx, my, false, func() {
 		h.HideWidget(l.ID)
 	}, &h.hits)
 
-	// Sheet selector tabs (responsive width so >3 sheets never overflow).
-	tx := r.X + 10
-	tabGap := float32(6)
-	tabW := (w - 20 - tabGap*float32(len(snap.CheatSheets)-1)) / float32(len(snap.CheatSheets))
+	tx := r.X + t.S(10)
+	tabGap := t.S(6)
+	tabW := (w - t.S(20) - tabGap*float32(len(snap.CheatSheets)-1)) / float32(len(snap.CheatSheets))
 	for i, s := range snap.CheatSheets {
 		tabIdx := i
-		drawButton(screen, h.theme, rectF{X: tx, Y: r.Y + 34, W: tabW, H: 20}, truncate(s.Title, 14), mx, my, i == idx, func() {
+		drawButton(screen, t, rectF{X: tx, Y: r.Y + hdrH + t.S(6), W: tabW, H: t.S(20)}, truncate(s.Title, 14), mx, my, i == idx, func() {
 			h.sheetIdx = tabIdx
 		}, &h.hits)
 		tx += tabW + tabGap
 	}
 
-	y := r.Y + 60
+	y := r.Y + hdrH + t.S(32)
 	for _, row := range sheet.Rows {
-		drawText(screen, h.theme.FontSmall, row.Key, float64(r.X+12), float64(y), h.theme.ToneColor(row.Tone))
-		drawText(screen, h.theme.FontMono, row.Value, float64(r.X+142), float64(y), h.theme.TextPrimary)
-		drawText(screen, h.theme.FontSmall, row.Note, float64(r.X+250), float64(y), h.theme.TextMuted)
-		y += 22
+		drawText(screen, t.FontSmall, row.Key, float64(r.X+t.S(12)), float64(y), t.ToneColor(row.Tone))
+		drawText(screen, t.FontMono, row.Value, float64(r.X+t.S(142)), float64(y), t.TextPrimary)
+		drawText(screen, t.FontSmall, row.Note, float64(r.X+t.S(250)), float64(y), t.TextMuted)
+		y += t.S(22)
 	}
 	return r
 }
 
 func (h *OverlayHost) drawWidgetHub(screen *ebiten.Image, l domain.WidgetLayout, snap domain.OverlaySnapshot, mx, my float32) rectF {
-	const w float32 = 300
+	t := h.theme
+	w := t.S(280)
+	hdrH := t.S(32)
 	items := []struct {
 		id    domain.WidgetID
 		label string
 	}{
+		{domain.WidgetSettings, "Appearance & Hotkeys"},
 		{domain.WidgetEconomyBar, "Economy Bar"},
 		{domain.WidgetTradeWhisper, "Trade Whispers"},
-		{domain.WidgetLiveFeed, "Live Search Feed"},
-		{domain.WidgetStopwatch, "Zone & Stopwatch"},
-		{domain.WidgetStashRegex, "Stash Regex Builder"},
+		{domain.WidgetStopwatch, "Zone Timer"},
+		{domain.WidgetStashRegex, "Stash Regex"},
 		{domain.WidgetChatCommands, "Chat Commands"},
 		{domain.WidgetCheatSheet, "Cheat Sheets"},
-		{domain.WidgetSettings, "Settings"},
 	}
-	r := rectF{X: l.X, Y: l.Y, W: w, H: float32(82 + len(items)*26)}
-	drawCard(screen, h.theme, r, h.theme.AccentGold)
-	h.drags = append(h.drags, dragRegion{ID: l.ID, Rect: rectF{X: r.X, Y: r.Y, W: r.W - 30, H: 30}})
-	drawText(screen, h.theme.FontTitle, "POE2 Luxury — Widget Hub", float64(r.X+10), float64(r.Y+6), h.theme.AccentGold)
-	drawButton(screen, h.theme, rectF{X: r.X + w - 24, Y: r.Y + 5, W: 18, H: 20}, "x", mx, my, false, func() {
+	r := rectF{X: l.X, Y: l.Y, W: w, H: hdrH + t.S(64) + float32(len(items))*t.S(26)}
+	drawCard(screen, t, r, t.AccentGold)
+	h.drags = append(h.drags, dragRegion{ID: l.ID, Rect: rectF{X: r.X, Y: r.Y, W: r.W - t.S(30), H: hdrH}})
+	drawText(screen, t.FontTitle, "POE2 Helper", float64(r.X+t.S(10)), float64(r.Y+t.S(7)), t.TextPrimary)
+	drawButton(screen, t, rectF{X: r.X + w - t.S(24), Y: r.Y + t.S(6), W: t.S(18), H: hdrH - t.S(12)}, "x", mx, my, false, func() {
 		h.HideWidget(l.ID)
 	}, &h.hits)
 
-	y := r.Y + 38
+	pcKey := snap.Hotkeys.PriceCheck
+	if pcKey == "" {
+		pcKey = "Ctrl+E"
+	}
+	drawText(screen, t.FontSmall, "Price Check: "+pcKey+"  ·  PoE2 only", float64(r.X+t.S(10)), float64(r.Y+hdrH+t.S(6)), t.TextMuted)
+
+	y := r.Y + hdrH + t.S(26)
 	for _, it := range items {
 		wid := it.id
 		vis := h.isVisible(wid)
-		drawButton(screen, h.theme, rectF{X: r.X + 10, Y: y, W: w - 20, H: 22}, it.label, mx, my, vis, func() {
+		drawButton(screen, t, rectF{X: r.X + t.S(10), Y: y, W: w - t.S(20), H: t.S(22)}, it.label, mx, my, vis, func() {
 			if h.isVisible(wid) {
 				h.HideWidget(wid)
 			} else {
 				h.ShowWidget(wid, true)
 			}
 		}, &h.hits)
-		y += 26
+		y += t.S(26)
 	}
-	drawButton(screen, h.theme, rectF{X: r.X + 10, Y: y + 4, W: 136, H: 24}, "Refresh Prices", mx, my, false, func() {
+	btnW := (w - t.S(26)) / 2
+	drawButton(screen, t, rectF{X: r.X + t.S(10), Y: y + t.S(4), W: btnW, H: t.S(24)}, "Refresh", mx, my, false, func() {
 		if h.cb.OnRefreshEconomy != nil {
 			h.cb.OnRefreshEconomy()
 		}
 	}, &h.hits)
-	drawButton(screen, h.theme, rectF{X: r.X + 154, Y: y + 4, W: 136, H: 24}, "Hide All", mx, my, false, func() {
+	drawButton(screen, t, rectF{X: r.X + t.S(16) + btnW, Y: y + t.S(4), W: btnW, H: t.S(24)}, "Hide All", mx, my, false, func() {
 		h.HideAll()
 	}, &h.hits)
-	_ = snap
 	return r
 }
 
 func (h *OverlayHost) drawSettings(screen *ebiten.Image, l domain.WidgetLayout, snap domain.OverlaySnapshot, mx, my float32) rectF {
-	const w float32 = 340
-	r := rectF{X: l.X, Y: l.Y, W: w, H: 210}
-	drawCard(screen, h.theme, r, h.theme.AccentGold)
-	h.drags = append(h.drags, dragRegion{ID: l.ID, Rect: rectF{X: r.X, Y: r.Y, W: r.W - 30, H: 30}})
-	drawText(screen, h.theme.FontTitle, "Settings & Security", float64(r.X+10), float64(r.Y+6), h.theme.AccentGold)
-	drawButton(screen, h.theme, rectF{X: r.X + w - 24, Y: r.Y + 5, W: 18, H: 20}, "x", mx, my, false, func() {
+	t := h.theme
+	w := t.S(370)
+	hdrH := t.S(32)
+	r := rectF{X: l.X, Y: l.Y, W: w, H: hdrH + t.S(342)}
+	drawCard(screen, t, r, t.AccentGold)
+	h.drags = append(h.drags, dragRegion{ID: l.ID, Rect: rectF{X: r.X, Y: r.Y, W: r.W - t.S(30), H: hdrH}})
+	drawText(screen, t.FontTitle, "Settings", float64(r.X+t.S(10)), float64(r.Y+t.S(7)), t.TextPrimary)
+	drawButton(screen, t, rectF{X: r.X + w - t.S(24), Y: r.Y + t.S(6), W: t.S(18), H: hdrH - t.S(12)}, "x", mx, my, false, func() {
 		h.HideWidget(l.ID)
 	}, &h.hits)
 
-	y := r.Y + 38
-	drawText(screen, h.theme.FontSmall, "League: "+snap.League, float64(r.X+12), float64(y), h.theme.TextPrimary)
-	y += 22
-	drawText(screen, h.theme.FontSmall, "Copy mode: "+snap.CopyMode+"   |   Chat copy-only: "+fmt.Sprint(snap.ChatCopyOnly), float64(r.X+12), float64(y), h.theme.TextMuted)
-	y += 22
-	sessStatus := "not configured"
-	sessCol := h.theme.TextWarn
-	if snap.HasPOESESSID {
-		sessStatus = "stored in Windows DPAPI"
-		sessCol = h.theme.TextSuccess
+	pad := t.S(12)
+	inner := w - pad*2
+	y := r.Y + hdrH + t.S(10)
+	rowH := t.S(22)
+	gap := t.S(6)
+
+	// Theme row.
+	drawText(screen, t.FontSmall, "Theme", float64(r.X+pad), float64(y+t.S(4)), t.TextMuted)
+	tw := (inner - t.S(92) - gap*2) / 3
+	tx := r.X + pad + t.S(92)
+	for _, name := range ThemeNames {
+		n := name
+		label := strings.ToUpper(n[:1]) + n[1:]
+		drawButton(screen, t, rectF{X: tx, Y: y, W: tw, H: rowH}, label, mx, my, t.Style.Theme == n, func() {
+			h.emitSettingsPatch(func(u *domain.OverlaySettingsUpdate) {
+				u.Theme = n
+				u.AccentColor = defaultAccentFor(n)
+			})
+		}, &h.hits)
+		tx += tw + gap
 	}
-	drawText(screen, h.theme.FontSmall, "POESESSID: "+sessStatus, float64(r.X+12), float64(y), sessCol)
-	y += 26
-	drawButton(screen, h.theme, rectF{X: r.X + 12, Y: y, W: w - 24, H: 24}, "Save POESESSID from Clipboard (DPAPI)", mx, my, false, func() {
-		if h.cb.OnSavePOESESSID != nil {
-			_ = h.cb.OnSavePOESESSID("") // empty signals app to read safely from clipboard
-		}
+	y += t.S(28)
+
+	// Accent color swatches.
+	drawText(screen, t.FontSmall, "Accent", float64(r.X+pad), float64(y+t.S(4)), t.TextMuted)
+	sx := r.X + pad + t.S(92)
+	sw := t.S(26)
+	for _, swItem := range AccentSwatches {
+		colHex := swItem.Hex
+		col, _ := ParseHexColor(colHex)
+		active := strings.EqualFold(t.Style.AccentColor, colHex)
+		drawSwatch(screen, t, rectF{X: sx, Y: y + 1, W: sw, H: rowH - 2}, col, active, func() {
+			h.emitSettingsPatch(func(u *domain.OverlaySettingsUpdate) {
+				u.AccentColor = colHex
+			})
+		}, &h.hits)
+		sx += sw + t.S(8)
+	}
+	y += t.S(28)
+
+	// Font size row.
+	y = h.drawStepperRow(screen, r.X+pad, y, inner, "Font size", fmt.Sprintf("%.0f%%", t.Style.FontScale*100), mx, my,
+		func() {
+			h.emitSettingsPatch(func(u *domain.OverlaySettingsUpdate) {
+				u.FontScale = max(0.85, u.FontScale-0.05)
+			})
+		},
+		func() {
+			h.emitSettingsPatch(func(u *domain.OverlaySettingsUpdate) {
+				u.FontScale = min(1.40, u.FontScale+0.05)
+			})
+		},
+	)
+
+	// UI scale row.
+	y = h.drawStepperRow(screen, r.X+pad, y, inner, "UI scale", fmt.Sprintf("%.0f%%", t.Style.UIScale*100), mx, my,
+		func() {
+			h.emitSettingsPatch(func(u *domain.OverlaySettingsUpdate) {
+				u.UIScale = max(0.85, u.UIScale-0.05)
+			})
+		},
+		func() {
+			h.emitSettingsPatch(func(u *domain.OverlaySettingsUpdate) {
+				u.UIScale = min(1.35, u.UIScale+0.05)
+			})
+		},
+	)
+
+	// Background opacity row.
+	y = h.drawStepperRow(screen, r.X+pad, y, inner, "Opacity", fmt.Sprintf("%.0f%%", t.Style.Opacity*100), mx, my,
+		func() {
+			h.emitSettingsPatch(func(u *domain.OverlaySettingsUpdate) {
+				u.Opacity = max(0.55, u.Opacity-0.05)
+			})
+		},
+		func() {
+			h.emitSettingsPatch(func(u *domain.OverlaySettingsUpdate) {
+				u.Opacity = min(1.00, u.Opacity+0.05)
+			})
+		},
+	)
+
+	// Divider.
+	vector.FillRect(screen, r.X+pad, y+2, inner, 1, t.BorderDim, false)
+	y += t.S(10)
+
+	// Hotkey preset row (WASD-safe default!).
+	preset := snap.Hotkeys.Preset
+	if preset == "" {
+		preset = "wasd"
+	}
+	drawText(screen, t.FontSmall, "Hotkeys", float64(r.X+pad), float64(y+t.S(4)), t.TextMuted)
+	hw := (inner - t.S(92) - gap) / 2
+	drawButton(screen, t, rectF{X: r.X + pad + t.S(92), Y: y, W: hw, H: rowH}, "WASD (Ctrl+E)", mx, my, preset == "wasd", func() {
+		h.emitSettingsPatch(func(u *domain.OverlaySettingsUpdate) {
+			u.HotkeyPreset = "wasd"
+		})
 	}, &h.hits)
-	y += 30
-	drawButton(screen, h.theme, rectF{X: r.X + 12, Y: y, W: 154, H: 24}, "Status: "+h.effectiveStatus(snap), mx, my, false, func() {
+	drawButton(screen, t, rectF{X: r.X + pad + t.S(92) + hw + gap, Y: y, W: hw, H: rowH}, "Classic (Ctrl+D)", mx, my, preset == "classic", func() {
+		h.emitSettingsPatch(func(u *domain.OverlaySettingsUpdate) {
+			u.HotkeyPreset = "classic"
+		})
+	}, &h.hits)
+	y += t.S(28)
+
+	// Only-in-PoE2 & Auto-hide toggles.
+	halfW := (inner - gap) / 2
+	inGameLabel := "In-Game Only: ON"
+	if !snap.Hotkeys.OnlyInGame {
+		inGameLabel = "In-Game Only: OFF"
+	}
+	drawButton(screen, t, rectF{X: r.X + pad, Y: y, W: halfW, H: rowH}, inGameLabel, mx, my, snap.Hotkeys.OnlyInGame, func() {
+		h.emitSettingsPatch(func(u *domain.OverlaySettingsUpdate) {
+			u.OnlyInGame = !u.OnlyInGame
+		})
+	}, &h.hits)
+	blurLabel := "Hide on Alt+Tab: ON"
+	if !snap.AutoHideOnBlur {
+		blurLabel = "Hide on Alt+Tab: OFF"
+	}
+	drawButton(screen, t, rectF{X: r.X + pad + halfW + gap, Y: y, W: halfW, H: rowH}, blurLabel, mx, my, snap.AutoHideOnBlur, func() {
+		h.emitSettingsPatch(func(u *domain.OverlaySettingsUpdate) {
+			u.AutoHideOnBlur = !u.AutoHideOnBlur
+		})
+	}, &h.hits)
+	y += t.S(28)
+
+	// Copy mode & Trade status.
+	copyLabel := "Copy: " + snap.CopyMode
+	drawButton(screen, t, rectF{X: r.X + pad, Y: y, W: halfW, H: rowH}, copyLabel, mx, my, snap.CopyMode == "hotkey", func() {
+		next := "manual"
+		if snap.CopyMode == "manual" {
+			next = "hotkey"
+		}
+		h.emitSettingsPatch(func(u *domain.OverlaySettingsUpdate) {
+			u.CopyMode = next
+		})
+	}, &h.hits)
+	drawButton(screen, t, rectF{X: r.X + pad + halfW + gap, Y: y, W: halfW, H: rowH}, "Status: "+h.effectiveStatus(snap), mx, my, false, func() {
 		h.cycleStatus()
 	}, &h.hits)
-	drawButton(screen, h.theme, rectF{X: r.X + 174, Y: y, W: 154, H: 24}, "Quit App", mx, my, false, func() {
+	y += t.S(30)
+
+	// Security & App section.
+	sessStatus := "not configured"
+	sessCol := t.TextWarn
+	if snap.HasPOESESSID {
+		sessStatus = "stored in DPAPI"
+		sessCol = t.TextSuccess
+	}
+	drawText(screen, t.FontSmall, "League: "+snap.League+"  ·  POESESSID: "+sessStatus, float64(r.X+pad), float64(y), sessCol)
+	y += t.S(20)
+	drawButton(screen, t, rectF{X: r.X + pad, Y: y, W: inner - t.S(86), H: t.S(24)}, "Save POESESSID from Clipboard", mx, my, false, func() {
+		if h.cb.OnSavePOESESSID != nil {
+			_ = h.cb.OnSavePOESESSID("")
+		}
+	}, &h.hits)
+	drawButton(screen, t, rectF{X: r.X + pad + inner - t.S(80), Y: y, W: t.S(80), H: t.S(24)}, "Quit", mx, my, false, func() {
 		if h.cb.OnQuit != nil {
 			h.cb.OnQuit()
 		}
 	}, &h.hits)
-	y += 32
+	y += t.S(30)
+
 	if snap.GameWindow.ExclusiveFullscreen {
-		drawText(screen, h.theme.FontSmall, "! PoE2 is Exclusive Fullscreen — switch to Borderless!", float64(r.X+12), float64(y), h.theme.TextDanger)
+		drawText(screen, t.FontSmall, "! Switch PoE2 to Windowed Fullscreen", float64(r.X+pad), float64(y), t.TextDanger)
 	} else if snap.GameWindow.Found {
-		drawText(screen, h.theme.FontSmall, fmt.Sprintf("PoE2 detected (%dx%d, DPI %.0f%%)", snap.GameWindow.ClientRect.W, snap.GameWindow.ClientRect.H, snap.GameWindow.DPIScale*100), float64(r.X+12), float64(y), h.theme.TextSuccess)
+		drawText(screen, t.FontSmall, fmt.Sprintf("PoE2: %dx%d · DPI %.0f%% · FG=%v", snap.GameWindow.ClientRect.W, snap.GameWindow.ClientRect.H, snap.GameWindow.DPIScale*100, snap.GameWindow.Foreground), float64(r.X+pad), float64(y), t.TextSuccess)
 	} else {
-		drawText(screen, h.theme.FontSmall, "PoE2 window not detected yet", float64(r.X+12), float64(y), h.theme.TextMuted)
+		drawText(screen, t.FontSmall, "PoE2 window not detected", float64(r.X+pad), float64(y), t.TextMuted)
 	}
 	return r
+}
+
+func (h *OverlayHost) drawStepperRow(screen *ebiten.Image, x, y, width float32, label, value string, mx, my float32, onDec, onInc func()) float32 {
+	t := h.theme
+	rowH := t.S(22)
+	drawText(screen, t.FontSmall, label, float64(x), float64(y+t.S(4)), t.TextMuted)
+	ctrlX := x + t.S(92)
+	ctrlW := width - t.S(92)
+	btnW := t.S(34)
+	drawButton(screen, t, rectF{X: ctrlX, Y: y, W: btnW, H: rowH}, "-", mx, my, false, onDec, &h.hits)
+	drawText(screen, t.FontMono, value, float64(ctrlX+ctrlW/2-t.S(16)), float64(y+t.S(4)), t.TextPrimary)
+	drawButton(screen, t, rectF{X: ctrlX + ctrlW - btnW, Y: y, W: btnW, H: rowH}, "+", mx, my, false, onInc, &h.hits)
+	return y + t.S(28)
 }
 
 func shortAge(t time.Time) string {

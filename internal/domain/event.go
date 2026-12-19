@@ -189,6 +189,10 @@ type AppConfig struct {
 		LiveSearchDebounceMS int    `toml:"live_search_debounce_ms"`
 	} `toml:"trade"`
 	Overlay struct {
+		Theme             string  `toml:"theme"`        // "codex", "slate", "obsidian"
+		AccentColor       string  `toml:"accent_color"` // hex e.g. "#10a37f"
+		FontScale         float64 `toml:"font_scale"`   // 0.85 .. 1.40
+		UIScale           float64 `toml:"ui_scale"`     // 0.85 .. 1.35
 		Opacity           float64 `toml:"opacity"`
 		AutoHideOnBlur    bool    `toml:"auto_hide_on_blur"`
 		AutoHidePriceCard bool    `toml:"auto_hide_price_card"`
@@ -199,6 +203,8 @@ type AppConfig struct {
 		PprofAddr         string  `toml:"pprof_addr"`
 	} `toml:"overlay"`
 	Hotkeys struct {
+		OnlyInGame       bool   `toml:"only_in_game"` // true = register hotkeys strictly while PoE2 is focused
+		Preset           string `toml:"preset"`       // "wasd" or "classic"
 		PriceCheck       string `toml:"price_check"`
 		PriceCheckPinned string `toml:"price_check_pinned"`
 		Wiki             string `toml:"wiki"`

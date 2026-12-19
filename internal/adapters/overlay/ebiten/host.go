@@ -30,13 +30,15 @@ type OverlayHost struct {
 	statusOpt string
 	sheetIdx  int
 
-	watchRunning bool
-	watchStarted time.Time
-	watchElapsed time.Duration
+	watchRunning   bool
+	watchStarted   time.Time
+	watchElapsed   time.Duration
+	allowOnDesktop bool // set briefly when user explicitly clicks Tray icon while unfocused
 
 	hwnd        atomic.Uintptr
 	passthrough bool
 	hiddenOS    bool
+	styleTicks  int
 	screenW     int
 	screenH     int
 	hits        []hitButton
@@ -49,19 +51,14 @@ type OverlayHost struct {
 	layoutsInit bool
 }
 
-// NewOverlayHost constructs the Ebitengine overlay host with sensible default widget layouts.
-func NewOverlayHost(opacity float64, cb domain.OverlayCallbacks) *OverlayHost {
+// NewOverlayHost constructs the Ebitengine overlay host with clean, minimal default layouts.
+func NewOverlayHost(style StyleConfig, cb domain.OverlayCallbacks) *OverlayHost {
 	sw, sh := win32.PrimaryScreenSize()
-	if sw <= 0 {
-		sw = 1920
-	}
-	if sh <= 0 {
-		sh = 1080
-	}
+	sw, sh = win32.OverlayWindowBounds(sw, sh)
 	return &OverlayHost{
 		layouts:      defaultLayouts(sw, sh),
 		modOverrides: map[int]bool{},
-		theme:        NewTheme(opacity),
+		theme:        NewThemeWithStyle(style),
 		cb:           cb,
 		passthrough:  true,
 		screenW:      sw,
@@ -71,17 +68,17 @@ func NewOverlayHost(opacity float64, cb domain.OverlayCallbacks) *OverlayHost {
 
 func defaultLayouts(sw, _ int) map[domain.WidgetID]domain.WidgetLayout {
 	return map[domain.WidgetID]domain.WidgetLayout{
-		domain.WidgetEconomyBar:   {ID: domain.WidgetEconomyBar, X: 20, Y: 16, Visible: true, Pinned: true, ZOrder: 1},
+		domain.WidgetEconomyBar:   {ID: domain.WidgetEconomyBar, X: 16, Y: 14, Visible: true, Pinned: true, ZOrder: 1},
 		domain.WidgetPriceCheck:   {ID: domain.WidgetPriceCheck, X: float32(sw/2 - 220), Y: 120, Visible: false, Pinned: false, ZOrder: 20},
-		domain.WidgetMapCheck:     {ID: domain.WidgetMapCheck, X: float32(sw - 360), Y: 90, Visible: false, Pinned: false, ZOrder: 15},
-		domain.WidgetTradeWhisper: {ID: domain.WidgetTradeWhisper, X: 20, Y: 60, Visible: false, Pinned: true, ZOrder: 10},
+		domain.WidgetMapCheck:     {ID: domain.WidgetMapCheck, X: float32(sw - 360), Y: 80, Visible: false, Pinned: false, ZOrder: 15},
+		domain.WidgetTradeWhisper: {ID: domain.WidgetTradeWhisper, X: 16, Y: 56, Visible: false, Pinned: true, ZOrder: 10},
 		domain.WidgetLiveFeed:     {ID: domain.WidgetLiveFeed, X: float32(sw - 360), Y: 360, Visible: false, Pinned: true, ZOrder: 10},
-		domain.WidgetStopwatch:    {ID: domain.WidgetStopwatch, X: 20, Y: 320, Visible: false, Pinned: true, ZOrder: 8},
-		domain.WidgetStashRegex:   {ID: domain.WidgetStashRegex, X: 20, Y: 420, Visible: false, Pinned: true, ZOrder: 9},
-		domain.WidgetChatCommands: {ID: domain.WidgetChatCommands, X: 20, Y: 550, Visible: false, Pinned: true, ZOrder: 9},
+		domain.WidgetStopwatch:    {ID: domain.WidgetStopwatch, X: 16, Y: 280, Visible: false, Pinned: true, ZOrder: 8},
+		domain.WidgetStashRegex:   {ID: domain.WidgetStashRegex, X: 16, Y: 390, Visible: false, Pinned: true, ZOrder: 9},
+		domain.WidgetChatCommands: {ID: domain.WidgetChatCommands, X: 16, Y: 520, Visible: false, Pinned: true, ZOrder: 9},
 		domain.WidgetCheatSheet:   {ID: domain.WidgetCheatSheet, X: float32(sw/2 - 190), Y: 160, Visible: false, Pinned: true, ZOrder: 18},
-		domain.WidgetHub:          {ID: domain.WidgetHub, X: float32(sw/2 - 150), Y: 160, Visible: false, Pinned: true, ZOrder: 30},
-		domain.WidgetSettings:     {ID: domain.WidgetSettings, X: float32(sw/2 - 170), Y: 220, Visible: false, Pinned: true, ZOrder: 28},
+		domain.WidgetHub:          {ID: domain.WidgetHub, X: float32(sw/2 - 150), Y: 150, Visible: false, Pinned: true, ZOrder: 30},
+		domain.WidgetSettings:     {ID: domain.WidgetSettings, X: float32(sw/2 - 185), Y: 140, Visible: false, Pinned: true, ZOrder: 28},
 	}
 }
 
@@ -94,20 +91,15 @@ func (h *OverlayHost) ApplySnapshot(snap domain.OverlaySnapshot) {
 		h.modOverrides = map[int]bool{}
 		// Position price-check card neatly near cursor, clamped inside screen.
 		if l, ok := h.layouts[domain.WidgetPriceCheck]; ok && !l.Pinned {
+			cardW := h.theme.S(430)
+			cardH := h.theme.S(420)
 			cx := float32(snap.CursorX + 20)
 			cy := float32(snap.CursorY - 40)
-			if cx+440 > float32(h.screenW-16) {
-				cx = float32(snap.CursorX - 460)
+			if cx+cardW > float32(h.screenW-16) {
+				cx = float32(snap.CursorX) - cardW - 20
 			}
-			if cx < 16 {
-				cx = 16
-			}
-			if cy < 16 {
-				cy = 16
-			}
-			if cy+460 > float32(h.screenH-16) {
-				cy = float32(h.screenH - 476)
-			}
+			cx = max(16, min(float32(h.screenW)-cardW-16, cx))
+			cy = max(16, min(float32(h.screenH)-cardH-16, cy))
 			l.X, l.Y = cx, cy
 			h.layouts[domain.WidgetPriceCheck] = l
 		}
@@ -122,9 +114,24 @@ func (h *OverlayHost) ApplySnapshot(snap domain.OverlaySnapshot) {
 		}
 		h.layoutsInit = true
 	}
+	if snap.GameWindow.Foreground {
+		h.allowOnDesktop = false
+	}
 	h.snap = snap
 	if h.statusOpt == "" && snap.StatusOption != "" {
 		h.statusOpt = snap.StatusOption
+	}
+	if h.theme != nil && (snap.Theme != "" || snap.AccentColor != "" || snap.FontScale > 0 || snap.UIScale > 0 || snap.Opacity > 0) {
+		want := ClampStyle(StyleConfig{
+			Theme:       snap.Theme,
+			AccentColor: snap.AccentColor,
+			FontScale:   snap.FontScale,
+			UIScale:     snap.UIScale,
+			Opacity:     snap.Opacity,
+		})
+		if want != h.theme.Style {
+			h.theme.ApplyStyle(want)
+		}
 	}
 }
 
@@ -147,6 +154,9 @@ func (h *OverlayHost) HideWidget(id domain.WidgetID) {
 		l.Visible = false
 		h.layouts[id] = l
 	}
+	if !h.layouts[domain.WidgetHub].Visible && !h.layouts[domain.WidgetSettings].Visible {
+		h.allowOnDesktop = false
+	}
 }
 
 // HideAll hides all overlay widgets immediately (panic hotkey).
@@ -157,9 +167,10 @@ func (h *OverlayHost) HideAll() {
 		l.Visible = false
 		h.layouts[id] = l
 	}
+	h.allowOnDesktop = false
 }
 
-// ToggleHub toggles the Shift+Space Widget Hub.
+// ToggleHub toggles the Shift+Space Widget Hub (also reachable from system tray on desktop).
 func (h *OverlayHost) ToggleHub() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -168,6 +179,11 @@ func (h *OverlayHost) ToggleHub() {
 	l.Visible = !l.Visible
 	l.Pinned = true
 	h.layouts[domain.WidgetHub] = l
+	if l.Visible && h.snap.GameWindow.Found && !h.snap.GameWindow.Foreground {
+		h.allowOnDesktop = true
+	} else if !l.Visible && !h.layouts[domain.WidgetSettings].Visible {
+		h.allowOnDesktop = false
+	}
 }
 
 // Run starts the transparent Ebitengine window loop on the caller (main OS) thread.
@@ -176,21 +192,21 @@ func (h *OverlayHost) Run(ctx context.Context) error {
 	win32.EnablePerMonitorDPI()
 	ebiten.SetWindowTitle(windowTitle)
 	ebiten.SetWindowDecorated(false)
-	ebiten.SetWindowFloating(true)
+	ebiten.SetWindowFloating(false) // Win32 helper owns HWND_TOPMOST cleanly so Alt+Tab/taskbar work.
 	ebiten.SetWindowMousePassthrough(true)
 	ebiten.SetScreenClearedEveryFrame(true)
-	ebiten.SetWindowSize(h.screenW, h.screenH)
-	ebiten.SetWindowPosition(0, 0)
+
 	if mon := ebiten.Monitor(); mon != nil {
 		mw, mh := mon.Size()
 		if mw > 0 && mh > 0 {
-			h.screenW, h.screenH = mw, mh
-			ebiten.SetWindowSize(mw, mh)
+			h.screenW, h.screenH = win32.OverlayWindowBounds(mw, mh)
 		}
 	}
+	ebiten.SetWindowSize(h.screenW, h.screenH)
+	ebiten.SetWindowPosition(0, 0)
 
-	// Apply WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE from a background goroutine using
-	// SWP_ASYNCWINDOWPOS — calling synchronous SetWindowPos inside Update() deadlocks GLFW!
+	// Apply WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED from a background goroutine
+	// using SWP_ASYNCWINDOWPOS — calling synchronous SetWindowPos inside Update() deadlocks GLFW.
 	go h.applyWin32StylesAsync(ctx)
 
 	err := ebiten.RunGameWithOptions(h, &ebiten.RunGameOptions{
@@ -205,9 +221,9 @@ func (h *OverlayHost) Run(ctx context.Context) error {
 }
 
 func (h *OverlayHost) applyWin32StylesAsync(ctx context.Context) {
-	ticker := time.NewTicker(100 * time.Millisecond)
+	ticker := time.NewTicker(80 * time.Millisecond)
 	defer ticker.Stop()
-	for range 100 {
+	for range 120 {
 		select {
 		case <-ctx.Done():
 			return
@@ -221,15 +237,15 @@ func (h *OverlayHost) applyWin32StylesAsync(ctx context.Context) {
 	}
 }
 
-// Update handles Escape, dragging, dynamic click-through, and zero-idle window hiding.
+// Update handles Escape, dragging, flicker-free click-through, and strict Alt+Tab hiding.
 func (h *OverlayHost) Update() error {
 	if h.ctx != nil && h.ctx.Err() != nil {
 		return ebiten.Termination
 	}
 
-	// Escape closes transient overlays (hub / unpinned price check).
 	if inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
 		h.HideWidget(domain.WidgetHub)
+		h.HideWidget(domain.WidgetSettings)
 		h.mu.Lock()
 		if l, ok := h.layouts[domain.WidgetPriceCheck]; ok && !l.Pinned {
 			l.Visible = false
@@ -238,8 +254,14 @@ func (h *OverlayHost) Update() error {
 		h.mu.Unlock()
 	}
 
-	// Dynamic click-through toggle using DPI-consistent coordinates so hit-testing
-	// matches activeRects accurately at 100%, 125%, 150%, and 200% Windows scaling.
+	hwnd := h.hwnd.Load()
+	h.styleTicks++
+	if hwnd != 0 && h.styleTicks%120 == 0 {
+		win32.EnsureOverlayStyles(hwnd)
+	}
+
+	// Dynamic click-through toggle using our own Win32 SetClickThrough, which ONLY flips
+	// WS_EX_TRANSPARENT and ALWAYS preserves WS_EX_LAYERED (fixing GLFW's full-black-screen bug).
 	cx, cy := win32.CursorPos()
 	scale := 1.0
 	if mon := ebiten.Monitor(); mon != nil {
@@ -248,10 +270,8 @@ func (h *OverlayHost) Update() error {
 		}
 	}
 	fcx, fcy := float32(float64(cx)/scale), float32(float64(cy)/scale)
-	overUI := false
-	if h.draggingID != "" {
-		overUI = true
-	} else {
+	overUI := h.draggingID != ""
+	if !overUI {
 		for _, r := range h.activeRects {
 			if r.Contains(fcx, fcy) {
 				overUI = true
@@ -260,21 +280,18 @@ func (h *OverlayHost) Update() error {
 		}
 	}
 	wantPassthrough := !overUI
-	if wantPassthrough != h.passthrough {
+	if wantPassthrough != h.passthrough && hwnd != 0 {
 		h.passthrough = wantPassthrough
-		// Let Ebitengine manage WS_EX_TRANSPARENT + layered attributes safely.
-		ebiten.SetWindowMousePassthrough(wantPassthrough)
+		win32.SetClickThrough(hwnd, wantPassthrough)
 	}
 
-	// Handle widget drag-and-drop.
-	mx, my := ebiten.CursorPosition()
-	fmx, fmy := float32(mx), float32(my)
+	// Handle widget drag-and-drop using screen-space cursor coords (consistent across drag frames).
 	if h.draggingID != "" {
 		if ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft) {
 			h.mu.Lock()
 			if l, ok := h.layouts[h.draggingID]; ok {
-				l.X = max(0, min(float32(h.screenW-120), fmx-h.dragOffsetX))
-				l.Y = max(0, min(float32(h.screenH-40), fmy-h.dragOffsetY))
+				l.X = max(0, min(float32(h.screenW-120), fcx-h.dragOffsetX))
+				l.Y = max(0, min(float32(h.screenH-40), fcy-h.dragOffsetY))
 				h.layouts[h.draggingID] = l
 			}
 			h.mu.Unlock()
@@ -285,7 +302,7 @@ func (h *OverlayHost) Update() error {
 	} else if inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) && overUI {
 		clicked := false
 		for i := len(h.hits) - 1; i >= 0; i-- {
-			if h.hits[i].Rect.Contains(fmx, fmy) {
+			if h.hits[i].Rect.Contains(fcx, fcy) {
 				if h.hits[i].OnClick != nil {
 					h.hits[i].OnClick()
 				}
@@ -295,34 +312,20 @@ func (h *OverlayHost) Update() error {
 		}
 		if !clicked {
 			for i := len(h.drags) - 1; i >= 0; i-- {
-				if h.drags[i].Rect.Contains(fmx, fmy) {
+				if h.drags[i].Rect.Contains(fcx, fcy) {
 					d := h.drags[i]
 					h.draggingID = d.ID
-					h.dragOffsetX = fmx - d.Rect.X
-					h.dragOffsetY = fmy - d.Rect.Y
+					h.dragOffsetX = fcx - d.Rect.X
+					h.dragOffsetY = fcy - d.Rect.Y
 					break
 				}
 			}
 		}
 	}
 
-	// Zero-idle visibility control using async ShowWindowAsync (never blocks GLFW).
-	shouldShow := h.anyVisible()
-	if shouldShow {
-		h.mu.RLock()
-		autoHide := h.snap.AutoHideOnBlur
-		gameFound := h.snap.GameWindow.Found
-		gameFG := h.snap.GameWindow.Foreground
-		overrideShow := h.layouts[domain.WidgetHub].Visible ||
-			h.layouts[domain.WidgetSettings].Visible ||
-			h.layouts[domain.WidgetPriceCheck].Visible ||
-			h.layouts[domain.WidgetMapCheck].Visible
-		h.mu.RUnlock()
-		if autoHide && gameFound && !gameFG && !overrideShow {
-			shouldShow = false
-		}
-	}
-	hwnd := h.hwnd.Load()
+	// Strict Alt+Tab / taskbar safety: whenever PoE2 is running and NOT foreground,
+	// demote topmost and hide immediately (unless user explicitly opened Hub via tray icon).
+	shouldShow := h.computeShouldShow()
 	if shouldShow {
 		if h.hiddenOS && hwnd != 0 {
 			win32.ShowWindowNoActivate(hwnd)
@@ -337,6 +340,24 @@ func (h *OverlayHost) Update() error {
 		ebiten.SetTPS(10)
 	}
 	return nil
+}
+
+func (h *OverlayHost) computeShouldShow() bool {
+	if !h.anyVisible() {
+		return false
+	}
+	h.mu.RLock()
+	autoHide := h.snap.AutoHideOnBlur
+	gameFound := h.snap.GameWindow.Found
+	gameFG := h.snap.GameWindow.Foreground
+	gameMin := h.snap.GameWindow.Minimized
+	allowDesk := h.allowOnDesktop
+	h.mu.RUnlock()
+
+	if autoHide && gameFound && (!gameFG || gameMin) && !allowDesk {
+		return false
+	}
+	return true
 }
 
 // Draw renders all visible widgets ordered by ZOrder plus expiring toast notifications.
@@ -359,8 +380,14 @@ func (h *OverlayHost) Draw(screen *ebiten.Image) {
 		return layouts[i].ZOrder < layouts[j].ZOrder
 	})
 
-	mx, my := ebiten.CursorPosition()
-	fmx, fmy := float32(mx), float32(my)
+	cx, cy := win32.CursorPos()
+	scale := 1.0
+	if mon := ebiten.Monitor(); mon != nil {
+		if s := mon.DeviceScaleFactor(); s > 0 {
+			scale = s
+		}
+	}
+	fmx, fmy := float32(float64(cx)/scale), float32(float64(cy)/scale)
 
 	for _, l := range layouts {
 		if rect, ok := h.renderWidget(screen, l, snap, fmx, fmy); ok {
@@ -368,21 +395,23 @@ func (h *OverlayHost) Draw(screen *ebiten.Image) {
 		}
 	}
 
-	// Bottom-right non-blocking toasts.
-	ty := float32(h.screenH - 56)
+	// Bottom-right compact toasts (above Windows taskbar area).
+	toastW := h.theme.S(310)
+	toastH := h.theme.S(42)
+	ty := float32(h.screenH) - toastH - h.theme.S(54)
 	now := time.Now()
 	for i := len(snap.Toasts) - 1; i >= 0; i-- {
 		toast := snap.Toasts[i]
 		if now.Sub(toast.CreatedAt) > toast.TTL {
 			continue
 		}
-		tr := rectF{X: float32(h.screenW - 336), Y: ty, W: 316, H: 40}
+		tr := rectF{X: float32(h.screenW) - toastW - 16, Y: ty, W: toastW, H: toastH}
 		vector.FillRect(screen, tr.X, tr.Y, tr.W, tr.H, h.theme.BgCard, false)
 		vector.FillRect(screen, tr.X, tr.Y, 3, tr.H, h.theme.ToneColor(toast.Level), false)
 		vector.StrokeRect(screen, tr.X, tr.Y, tr.W, tr.H, 1, h.theme.BorderDim, false)
-		drawText(screen, h.theme.FontSmall, truncate(toast.Title, 40), float64(tr.X+10), float64(tr.Y+6), h.theme.TextPrimary)
-		drawText(screen, h.theme.FontSmall, truncate(toast.Body, 46), float64(tr.X+10), float64(tr.Y+22), h.theme.TextMuted)
-		ty -= 46
+		drawText(screen, h.theme.FontSmall, truncate(toast.Title, 38), float64(tr.X+10), float64(tr.Y+h.theme.S(6)), h.theme.TextPrimary)
+		drawText(screen, h.theme.FontSmall, truncate(toast.Body, 44), float64(tr.X+10), float64(tr.Y+h.theme.S(22)), h.theme.TextMuted)
+		ty -= toastH + 6
 	}
 }
 
@@ -439,7 +468,6 @@ func (h *OverlayHost) isModSelected(idx int, defaultVal bool) bool {
 
 func (h *OverlayHost) cycleStatus() {
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	order := []string{"securable", "available", "online", "any"}
 	cur := 0
 	for i, s := range order {
@@ -448,7 +476,12 @@ func (h *OverlayHost) cycleStatus() {
 			break
 		}
 	}
-	h.statusOpt = order[(cur+1)%len(order)]
+	next := order[(cur+1)%len(order)]
+	h.statusOpt = next
+	h.mu.Unlock()
+	h.emitSettingsPatch(func(u *domain.OverlaySettingsUpdate) {
+		u.StatusOption = next
+	})
 }
 
 func (h *OverlayHost) effectiveStatus(snap domain.OverlaySnapshot) string {
@@ -461,6 +494,54 @@ func (h *OverlayHost) effectiveStatus(snap domain.OverlaySnapshot) string {
 		return snap.StatusOption
 	}
 	return "securable"
+}
+
+func (h *OverlayHost) emitSettingsPatch(fn func(*domain.OverlaySettingsUpdate)) {
+	h.mu.Lock()
+	cur := h.theme.Style
+	upd := domain.OverlaySettingsUpdate{
+		Theme:          cur.Theme,
+		AccentColor:    cur.AccentColor,
+		FontScale:      cur.FontScale,
+		UIScale:        cur.UIScale,
+		Opacity:        cur.Opacity,
+		AutoHideOnBlur: h.snap.AutoHideOnBlur,
+		CopyMode:       h.snap.CopyMode,
+		StatusOption:   h.statusOpt,
+		HotkeyPreset:   h.snap.Hotkeys.Preset,
+		OnlyInGame:     h.snap.Hotkeys.OnlyInGame,
+	}
+	if upd.StatusOption == "" {
+		upd.StatusOption = h.snap.StatusOption
+	}
+	if upd.HotkeyPreset == "" {
+		upd.HotkeyPreset = "wasd"
+	}
+	fn(&upd)
+	nextStyle := ClampStyle(StyleConfig{
+		Theme:       upd.Theme,
+		AccentColor: upd.AccentColor,
+		FontScale:   upd.FontScale,
+		UIScale:     upd.UIScale,
+		Opacity:     upd.Opacity,
+	})
+	h.theme.ApplyStyle(nextStyle)
+	h.snap.Theme = nextStyle.Theme
+	h.snap.AccentColor = nextStyle.AccentColor
+	h.snap.FontScale = nextStyle.FontScale
+	h.snap.UIScale = nextStyle.UIScale
+	h.snap.Opacity = nextStyle.Opacity
+	h.snap.AutoHideOnBlur = upd.AutoHideOnBlur
+	h.snap.CopyMode = upd.CopyMode
+	h.snap.StatusOption = upd.StatusOption
+	h.snap.Hotkeys.Preset = upd.HotkeyPreset
+	h.snap.Hotkeys.OnlyInGame = upd.OnlyInGame
+	cb := h.cb.OnSettingsChange
+	h.mu.Unlock()
+
+	if cb != nil {
+		cb(upd)
+	}
 }
 
 func (h *OverlayHost) persistLayouts() {
