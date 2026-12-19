@@ -127,9 +127,9 @@ func dpapiEncrypt(data []byte) ([]byte, error) {
 	if err := windows.CryptProtectData(&in, nil, nil, 0, nil, windows.CRYPTPROTECT_UI_FORBIDDEN, &out); err != nil {
 		return nil, err
 	}
-	defer func() { _, _ = windows.LocalFree(windows.Handle(unsafe.Pointer(out.Data))) }()
+	defer func() { _, _ = windows.LocalFree(windows.Handle(unsafe.Pointer(out.Data))) }() //nolint:gosec // DPAPI allocated buffer cleanup
 	res := make([]byte, out.Size)
-	copy(res, unsafe.Slice(out.Data, out.Size))
+	copy(res, unsafe.Slice(out.Data, out.Size)) //nolint:gosec // copy DPAPI output before LocalFree
 	return res, nil
 }
 
@@ -142,8 +142,8 @@ func dpapiDecrypt(data []byte) ([]byte, error) {
 	if err := windows.CryptUnprotectData(&in, nil, nil, 0, nil, windows.CRYPTPROTECT_UI_FORBIDDEN, &out); err != nil {
 		return nil, err
 	}
-	defer func() { _, _ = windows.LocalFree(windows.Handle(unsafe.Pointer(out.Data))) }()
+	defer func() { _, _ = windows.LocalFree(windows.Handle(unsafe.Pointer(out.Data))) }() //nolint:gosec // DPAPI allocated buffer cleanup
 	res := make([]byte, out.Size)
-	copy(res, unsafe.Slice(out.Data, out.Size))
+	copy(res, unsafe.Slice(out.Data, out.Size)) //nolint:gosec // copy DPAPI output before LocalFree
 	return res, nil
 }

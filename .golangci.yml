@@ -23,6 +23,10 @@ linters:
         - G115 # handled carefully in Win32 interop where uintptr casts are explicit
   exclusions:
     rules:
+      - path: internal/adapters/platform/win32/|internal/adapters/secrets/dpapi_windows\.go
+        linters:
+          - gosec
+        text: "G103"
       - path: _test\.go
         linters:
           - gosec
