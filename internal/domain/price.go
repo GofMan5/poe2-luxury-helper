@@ -38,8 +38,8 @@ type CurrencyRates struct {
 type EconomySnapshot struct {
 	League    string                 `json:"league"`
 	Rates     CurrencyRates          `json:"rates"`
-	Items     map[string]EconomyItem `json:"items"`      // lowercase lookup key -> item
-	ByID      map[string]EconomyItem `json:"by_id"`      // stable id -> item
+	Items     map[string]EconomyItem `json:"items"` // lowercase lookup key -> item
+	ByID      map[string]EconomyItem `json:"by_id"` // stable id -> item
 	Sources   []string               `json:"sources"`
 	UpdatedAt time.Time              `json:"updated_at"`
 }
@@ -121,6 +121,7 @@ type PriceCheckResult struct {
 // ModSeverity classifies a waystone/map modifier danger level.
 type ModSeverity string
 
+// ModSeverity values for waystone modifier risk ratings.
 const (
 	SeverityGood   ModSeverity = "good"
 	SeveritySafe   ModSeverity = "safe"
@@ -137,19 +138,19 @@ type MapModAssessment struct {
 
 // MapReport summarizes a Waystone/Map Check evaluation.
 type MapReport struct {
-	Tier         int                `json:"tier"`
-	AreaLevel    int                `json:"area_level"`
-	DropChance   int                `json:"drop_chance"`
-	Quantity     int                `json:"quantity"`
-	Rarity       int                `json:"rarity"`
-	PackSize     int                `json:"pack_size"`
-	Revives      int                `json:"revives"`
-	DeliriumPct  int                `json:"delirium_pct"`
-	DangerCount  int                `json:"danger_count"`
-	WarnCount    int                `json:"warn_count"`
-	Overall      ModSeverity        `json:"overall"`
-	Mods         []MapModAssessment `json:"mods"`
-	StashRegex   string             `json:"stash_regex"`
+	Tier        int                `json:"tier"`
+	AreaLevel   int                `json:"area_level"`
+	DropChance  int                `json:"drop_chance"`
+	Quantity    int                `json:"quantity"`
+	Rarity      int                `json:"rarity"`
+	PackSize    int                `json:"pack_size"`
+	Revives     int                `json:"revives"`
+	DeliriumPct int                `json:"delirium_pct"`
+	DangerCount int                `json:"danger_count"`
+	WarnCount   int                `json:"warn_count"`
+	Overall     ModSeverity        `json:"overall"`
+	Mods        []MapModAssessment `json:"mods"`
+	StashRegex  string             `json:"stash_regex"`
 }
 
 // RateLimitStatus exposes current adaptive limiter state to the overlay HUD.

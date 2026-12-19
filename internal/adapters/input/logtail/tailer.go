@@ -69,7 +69,7 @@ func (t *Tailer) pollOnce(ctx context.Context, offset int64, initialized bool) (
 	if err != nil {
 		return offset, initialized, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	st, err := f.Stat()
 	if err != nil {

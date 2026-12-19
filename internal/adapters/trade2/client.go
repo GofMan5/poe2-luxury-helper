@@ -293,7 +293,7 @@ func (c *Client) do(ctx context.Context, policy, method, path string, payload []
 	if err != nil {
 		return nil, fmt.Errorf("trade2 request %s %s: %w", method, path, err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	c.limiter.Observe(policy, resp.StatusCode, resp.Header)
 

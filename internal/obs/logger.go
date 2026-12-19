@@ -8,6 +8,7 @@ import (
 	_ "net/http/pprof" //nolint:gosec // enabled only when user explicitly passes a loopback addr
 	"os"
 	"strings"
+	"time"
 )
 
 var secretKeys = []string{
@@ -71,8 +72,9 @@ func StartPprof(addr string, logger *slog.Logger) func(context.Context) error {
 		return func(context.Context) error { return nil }
 	}
 	srv := &http.Server{
-		Addr:    addr,
-		Handler: http.DefaultServeMux,
+		Addr:              addr,
+		Handler:           http.DefaultServeMux,
+		ReadHeaderTimeout: 5 * time.Second,
 	}
 	go func() {
 		logger.Info("starting dev pprof server", slog.String("addr", addr))

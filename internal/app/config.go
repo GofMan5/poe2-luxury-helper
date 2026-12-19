@@ -65,7 +65,7 @@ func LoadConfig(path string) (domain.AppConfig, error) {
 	if path == "" {
 		return cfg, nil
 	}
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) //nolint:gosec // user-configured TOML config path
 	if os.IsNotExist(err) {
 		return cfg, nil
 	}

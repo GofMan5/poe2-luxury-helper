@@ -13,7 +13,7 @@ import (
 func TestSummarize_TrimsOutliersAndFlagsPriceFix(t *testing.T) {
 	rates := domain.CurrencyRates{ChaosPerDivine: 30, ChaosPerExalt: 0.5, ExaltPerDivine: 60}
 	listings := []domain.TradeListing{
-		{Price: domain.PriceAmount{Value: 1, Currency: "exalted"}},   // obvious price-fix outlier
+		{Price: domain.PriceAmount{Value: 1, Currency: "exalted"}}, // obvious price-fix outlier
 		{Price: domain.PriceAmount{Value: 18, Currency: "exalted"}},
 		{Price: domain.PriceAmount{Value: 20, Currency: "exalted"}},
 		{Price: domain.PriceAmount{Value: 20, Currency: "exalted"}},

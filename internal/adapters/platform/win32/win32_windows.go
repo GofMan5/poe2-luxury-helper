@@ -111,7 +111,7 @@ func FindOverlayHWND(title string) uintptr {
 	if err != nil {
 		return 0
 	}
-	hwnd, _, _ := procFindWindowW.Call(0, uintptr(unsafe.Pointer(t)))
+	hwnd, _, _ := procFindWindowW.Call(0, uintptr(unsafe.Pointer(t))) //nolint:gosec // Win32 UTF-16 string pointer
 	return hwnd
 }
 
@@ -167,7 +167,7 @@ func HideWindow(hwnd uintptr) {
 // CursorPos returns the current screen cursor position in physical pixels.
 func CursorPos() (int, int) {
 	var pt winPoint
-	r, _, _ := procGetCursorPos.Call(uintptr(unsafe.Pointer(&pt)))
+	r, _, _ := procGetCursorPos.Call(uintptr(unsafe.Pointer(&pt))) //nolint:gosec // Win32 POINT out-parameter
 	if r == 0 {
 		return 0, 0
 	}
@@ -187,7 +187,7 @@ func DetectPoE2Window() domain.GameWindowState {
 	if err != nil {
 		return domain.GameWindowState{}
 	}
-	hwnd, _, _ := procFindWindowW.Call(0, uintptr(unsafe.Pointer(title)))
+	hwnd, _, _ := procFindWindowW.Call(0, uintptr(unsafe.Pointer(title))) //nolint:gosec // Win32 UTF-16 string pointer
 	if hwnd == 0 {
 		return domain.GameWindowState{}
 	}

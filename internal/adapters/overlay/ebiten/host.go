@@ -33,20 +33,20 @@ type OverlayHost struct {
 	watchStarted time.Time
 	watchElapsed time.Duration
 
-	hwnd         uintptr
-	styled       bool
-	passthrough  bool
-	hiddenOS     bool
-	screenW      int
-	screenH      int
-	hits         []hitButton
-	drags        []dragRegion
-	activeRects  []rectF
-	draggingID   domain.WidgetID
-	dragOffsetX  float32
-	dragOffsetY  float32
-	ctx          context.Context
-	layoutsInit  bool
+	hwnd        uintptr
+	styled      bool
+	passthrough bool
+	hiddenOS    bool
+	screenW     int
+	screenH     int
+	hits        []hitButton
+	drags       []dragRegion
+	activeRects []rectF
+	draggingID  domain.WidgetID
+	dragOffsetX float32
+	dragOffsetY float32
+	ctx         context.Context
+	layoutsInit bool
 }
 
 // NewOverlayHost constructs the Ebitengine overlay host with sensible default widget layouts.

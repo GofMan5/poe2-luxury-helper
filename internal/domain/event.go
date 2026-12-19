@@ -5,6 +5,7 @@ import "time"
 // EventKind identifies strongly typed events published over the app event bus.
 type EventKind string
 
+// EventKind values emitted over the application event bus.
 const (
 	EventHotkey          EventKind = "hotkey"
 	EventZoneEntered     EventKind = "zone_entered"
@@ -21,6 +22,7 @@ const (
 // HotkeyAction enumerates user-bound global actions.
 type HotkeyAction string
 
+// HotkeyAction values for global shortcuts.
 const (
 	ActionPriceCheck       HotkeyAction = "price_check"
 	ActionPriceCheckPinned HotkeyAction = "price_check_pinned"
@@ -34,6 +36,7 @@ const (
 // TradeDirection distinguishes incoming vs outgoing whispers.
 type TradeDirection string
 
+// TradeDirection values for Client.txt whispers.
 const (
 	DirIncoming TradeDirection = "incoming"
 	DirOutgoing TradeDirection = "outgoing"
@@ -104,6 +107,7 @@ type ToastMessage struct {
 // WidgetID identifies each movable/toggleable overlay widget (EE2 wm parity).
 type WidgetID string
 
+// WidgetID values for all overlay widgets.
 const (
 	WidgetPriceCheck   WidgetID = "price_check"
 	WidgetMapCheck     WidgetID = "map_check"

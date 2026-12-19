@@ -169,7 +169,7 @@ func (s *Store) SaveWidgetLayouts(ctx context.Context, layouts []domain.WidgetLa
 	if err != nil {
 		return err
 	}
-	defer stmt.Close()
+	defer func() { _ = stmt.Close() }()
 
 	now := time.Now().Unix()
 	for _, l := range layouts {
@@ -190,7 +190,7 @@ func (s *Store) LoadWidgetLayouts(ctx context.Context) ([]domain.WidgetLayout, e
 	if err != nil {
 		return nil, fmt.Errorf("query widget layouts: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var out []domain.WidgetLayout
 	for rows.Next() {
@@ -239,7 +239,7 @@ func (s *Store) LoadLiveSearches(ctx context.Context) ([]domain.LiveSearchConfig
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var out []domain.LiveSearchConfig
 	for rows.Next() {
@@ -284,7 +284,7 @@ func (s *Store) LoadTradeHistory(ctx context.Context, limit int) ([]domain.LogEv
 	if err != nil {
 		return nil, fmt.Errorf("load trade history: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var out []domain.LogEvent
 	for rows.Next() {

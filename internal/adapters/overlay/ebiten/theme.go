@@ -17,26 +17,26 @@ import (
 
 // Theme defines the PoE2 Luxury obsidian-and-gold design tokens.
 type Theme struct {
-	BgCard       color.RGBA
-	BgHeader     color.RGBA
-	BgRow        color.RGBA
-	BgRowAlt     color.RGBA
-	BgButton     color.RGBA
-	BgButtonHov  color.RGBA
-	BgChip       color.RGBA
-	BorderGold   color.RGBA
-	BorderDim    color.RGBA
-	AccentGold   color.RGBA
-	AccentCyan   color.RGBA
-	TextPrimary  color.RGBA
-	TextMuted    color.RGBA
-	TextSuccess  color.RGBA
-	TextWarn     color.RGBA
-	TextDanger   color.RGBA
-	TextFire     color.RGBA
-	TextCold     color.RGBA
-	TextLight    color.RGBA
-	TextChaos    color.RGBA
+	BgCard      color.RGBA
+	BgHeader    color.RGBA
+	BgRow       color.RGBA
+	BgRowAlt    color.RGBA
+	BgButton    color.RGBA
+	BgButtonHov color.RGBA
+	BgChip      color.RGBA
+	BorderGold  color.RGBA
+	BorderDim   color.RGBA
+	AccentGold  color.RGBA
+	AccentCyan  color.RGBA
+	TextPrimary color.RGBA
+	TextMuted   color.RGBA
+	TextSuccess color.RGBA
+	TextWarn    color.RGBA
+	TextDanger  color.RGBA
+	TextFire    color.RGBA
+	TextCold    color.RGBA
+	TextLight   color.RGBA
+	TextChaos   color.RGBA
 
 	FontTitle *text.GoTextFace
 	FontBody  *text.GoTextFace
@@ -148,7 +148,7 @@ func winFont(name string) string {
 
 func loadFirstFont(paths []string, fallback []byte) *text.GoTextFaceSource {
 	for _, p := range paths {
-		if data, err := os.ReadFile(p); err == nil {
+		if data, err := os.ReadFile(p); err == nil { //nolint:gosec // hardcoded Windows Fonts directory lookup
 			if src, err2 := text.NewGoTextFaceSource(bytes.NewReader(data)); err2 == nil {
 				return src
 			}

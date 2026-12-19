@@ -87,7 +87,10 @@ func (w *LiveWatcher) watchOnce(ctx context.Context, cfg domain.LiveSearchConfig
 		}
 	}
 
-	conn, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPHeader: hdr})
+	conn, resp, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPHeader: hdr})
+	if resp != nil && resp.Body != nil {
+		_ = resp.Body.Close()
+	}
 	if err != nil {
 		return fmt.Errorf("dial live ws: %w", err)
 	}

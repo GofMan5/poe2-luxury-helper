@@ -29,6 +29,7 @@ const (
 // ItemClass identifies broad PoE2 item classifications used by parser and query builders.
 type ItemClass string
 
+// ItemClass values for parsed PoE2 items.
 const (
 	ClassUnknown   ItemClass = "Unknown"
 	ClassCurrency  ItemClass = "Currency"
@@ -165,7 +166,7 @@ func (i Item) LookupKey() string {
 	return i.BaseType
 }
 
-// ModStats returns only matching modifiers for the requested ModKind slice.
+// ModCountByKind counts parsed prefix and suffix modifiers.
 func (i Item) ModCountByKind() (prefixes, suffixes int) {
 	for _, m := range i.Mods {
 		switch m.Affix {

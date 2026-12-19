@@ -71,7 +71,7 @@ func (h *OverlayHost) drawEconomyBar(screen *ebiten.Image, l domain.WidgetLayout
 			break
 		}
 	}
-	vector.DrawFilledCircle(screen, r.X+r.W-60, r.Y+16, 4, dotColor, true)
+	vector.FillCircle(screen, r.X+r.W-60, r.Y+16, 4, dotColor, true)
 	drawButton(screen, h.theme, rectF{X: r.X + r.W - 46, Y: r.Y + 5, W: 40, H: 22}, "Hub", mx, my, false, func() {
 		h.ToggleHub()
 	}, &h.hits)
@@ -203,9 +203,10 @@ func (h *OverlayHost) drawPriceCheck(screen *ebiten.Image, l domain.WidgetLayout
 		tag := ""
 		if m.Tier > 0 {
 			prefix := "T"
-			if m.Affix == domain.AffixPrefix {
+			switch m.Affix {
+			case domain.AffixPrefix:
 				prefix = "P"
-			} else if m.Affix == domain.AffixSuffix {
+			case domain.AffixSuffix:
 				prefix = "S"
 			}
 			tag = fmt.Sprintf("%s%d ", prefix, m.Tier)

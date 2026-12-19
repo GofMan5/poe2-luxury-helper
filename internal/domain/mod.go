@@ -3,6 +3,7 @@ package domain
 // ModKind classifies the origin/section of a PoE2 modifier.
 type ModKind string
 
+// ModKind values indicating the origin of a modifier.
 const (
 	ModImplicit   ModKind = "implicit"
 	ModEnchant    ModKind = "enchant"
@@ -17,6 +18,7 @@ const (
 // AffixKind indicates whether a modifier is a prefix or suffix (from Ctrl+Alt+C).
 type AffixKind string
 
+// AffixKind values distinguishing prefixes and suffixes.
 const (
 	AffixUnknown AffixKind = ""
 	AffixPrefix  AffixKind = "prefix"
@@ -66,12 +68,12 @@ type PseudoMod struct {
 
 // StatEntry mirrors one searchable stat entry from /api/trade2/data/stats.
 type StatEntry struct {
-	ID       string  `json:"id"`
-	Text     string  `json:"text"`
-	Type     string  `json:"type"` // explicit, implicit, enchant, rune, pseudo, etc.
-	Template string  `json:"template,omitempty"`
-	Category string  `json:"category,omitempty"`
-	Negated  bool    `json:"negated,omitempty"`
+	ID       string `json:"id"`
+	Text     string `json:"text"`
+	Type     string `json:"type"` // explicit, implicit, enchant, rune, pseudo, etc.
+	Template string `json:"template,omitempty"`
+	Category string `json:"category,omitempty"`
+	Negated  bool   `json:"negated,omitempty"`
 }
 
 // StatIndex holds an immutable, read-only index of trade2 stats for lock-free lookups.

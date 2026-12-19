@@ -85,7 +85,7 @@ func main() {
 
 func readInput(path string) (string, error) {
 	if path != "" {
-		b, err := os.ReadFile(path)
+		b, err := os.ReadFile(path) //nolint:gosec // user-supplied CLI input file path
 		return string(b), err
 	}
 	b, err := io.ReadAll(os.Stdin)
