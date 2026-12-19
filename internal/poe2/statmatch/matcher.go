@@ -133,9 +133,10 @@ func limitInitialRareSelection(item *domain.Item) {
 		case strings.Contains(lc, "strength"), strings.Contains(lc, "dexterity"), strings.Contains(lc, "intelligence"), strings.Contains(lc, "all attributes"):
 			sc = 65
 		}
-		if m.Tier == 1 {
+		switch m.Tier {
+		case 1:
 			sc += 20
-		} else if m.Tier == 2 {
+		case 2:
 			sc += 10
 		}
 		cands = append(cands, scored{idx: i, score: sc})
