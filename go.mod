@@ -5,7 +5,7 @@ go 1.27.5
 require (
 	github.com/coder/websocket v1.8.17
 	github.com/creativeprojects/go-selfupdate v1.7.2
-	github.com/gogpu/systray v0.4.2
+	github.com/gogpu/systray v0.4.3
 	github.com/hajimehoshi/ebiten/v2 v2.10.7
 	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/stretchr/testify v1.12.1
